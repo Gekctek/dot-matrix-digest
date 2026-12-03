@@ -1,0 +1,69 @@
+http:
+  port: 8080
+
+printer:
+  device: /dev/usb/lp0   # or /dev/lp0 for parallel
+  columns: 80
+  encoding: ascii
+
+schedule:
+  morning_time: "07:00"  # daily digest print time
+  timezone: "America/New_York"
+
+agenda:
+  enabled: true
+  calendar:
+    enabled: true
+    credentials_file: credentials.json
+    token_file: token.json
+    calendars:
+      - primary
+  tasks:
+    enabled: true
+    credentials_file: credentials.json
+    token_file: token.json
+    task_lists:
+      - "@default"
+
+weather:
+  provider: openweathermap  # openweathermap | wttr.in
+  api_key: ""
+  location: ""             # city name or lat,lon
+
+news:
+  rss_feeds:
+    - url: "https://feeds.bbci.co.uk/news/rss.xml"
+      name: BBC News
+      max_items: 5
+    - url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"
+      name: NY Times
+      max_items: 5
+
+markets:
+  enabled: true
+  watchlist:
+    - symbol: AAPL
+      name: Apple
+    - symbol: NVDA
+      name: Nvidia
+
+sudoku:
+  enabled: true
+  difficulty: medium  # easy | medium | hard
+
+ai:
+  api_key: ""          # Anthropic API key — leave blank to disable AI features
+  model: "claude-haiku-4-5-20251001"
+  filter_news: true    # use AI to pick the most newsworthy headlines
+  summarize_news: false # prepend an AI-written summary paragraph per section
+  summarize_alerts: true # condense breaking alerts before printing
+
+alerts:
+  enabled: true
+  check_interval_seconds: 300
+  keywords:
+    - breaking
+    - urgent
+    - emergency
+  feeds:
+    - url: "https://feeds.bbci.co.uk/news/rss.xml"

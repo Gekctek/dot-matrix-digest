@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Morning Digest Preview</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #2b2b2b;
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px;
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+  }
+
+  .page {
+    background: #f5f0e8;
+    width: 820px;
+    padding: 28px 44px 72px 44px;
+    box-shadow: 0 4px 32px rgba(0,0,0,0.5);
+    position: relative;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent,
+      transparent 20px,
+      rgba(0,0,0,0.025) 20px,
+      rgba(0,0,0,0.025) 21px
+    );
+  }
+
+  .page::before, .page::after {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 28px;
+    background-image: repeating-radial-gradient(
+      circle at 50% 14px,
+      #2b2b2b 0px, #2b2b2b 7px,
+      transparent 7px, transparent 100px
+    );
+    background-size: 28px 32px;
+    opacity: 0.15;
+  }
+  .page::before { left: 0; }
+  .page::after  { right: 0; }
+
+  /* ── typography ── */
+  .mono {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #1a1208;
+  }
+
+  b   { font-weight: 700; }
+  .dim { color: #7a6a50; }
+  .up  { color: #1f5e1f; font-weight: 700; }
+  .dn  { color: #7a1a1a; font-weight: 700; }
+
+  /* ── structural ── */
+  .divider-eq  { letter-spacing: 0; }
+  .divider-dsh { letter-spacing: 0; }
+
+  .section-head {
+    margin-top: 10px;
+    margin-bottom: 2px;
+  }
+
+  /* ── two-column grid ── */
+  .col2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 24px;
+    margin-top: 10px;
+  }
+
+  .col2 .col-head {
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+
+  .col2 .col-rule {
+    border-bottom: 1px solid #b0a090;
+    margin-bottom: 4px;
+  }
+
+  /* weather row */
+  .weather-wrap {
+    display: grid;
+    grid-template-columns: 130px 1fr;
+    gap: 0 8px;
+    margin-top: 4px;
+  }
+
+  .weather-icon {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #1a1208;
+    white-space: pre;
+  }
+
+  .weather-details {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #1a1208;
+  }
+
+  .weather-details .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 12px;
+  }
+
+  /* news items */
+  .news-item {
+    margin-bottom: 5px;
+    padding-left: 12px;
+    text-indent: -12px;
+    line-height: 1.45;
+  }
+  .news-item::before { content: '  '; }
+
+  /* market table */
+  .mkt-table { width: 100%; border-collapse: collapse; }
+  .mkt-table td {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    padding: 1px 0;
+    color: #1a1208;
+  }
+  .mkt-table .sep td { padding-top: 5px; }
+  .mkt-name  { width: 42%; }
+  .mkt-price { width: 24%; text-align: right; font-weight: 700; }
+  .mkt-chg   { width: 34%; text-align: right; }
+  .mkt-divider td { border-top: 1px dashed #b0a090; padding-top: 4px; }
+
+  /* sudoku */
+  .sudoku-grid {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre;
+    color: #1a1208;
+  }
+
+  .on-this-day {
+    font-family: 'Share Tech Mono', 'Courier New', monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #1a1208;
+    padding-top: 2px;
+  }
+
+  /* tear line */
+  .tear {
+    margin-top: 44px;
+    border-top: 2px dashed #c0b09a;
+    text-align: center;
+    color: #c0b09a;
+    font-size: 10px;
+    padding-top: 5px;
+    letter-spacing: 3px;
+  }
+
+  hr.eq  { border: none; border-top: 1px solid #1a1208; margin: 0; }
+  hr.dsh { border: none; border-top: 1px solid #9a8a74; margin: 2px 0; }
+</style>
+</head>
+<body>
+<div class="page mono">
+
+  <!-- HEADER -->
+  <div style="text-align:center; margin-bottom:2px;">
+    <b style="font-size:15px; letter-spacing:3px;">MORNING DIGEST</b><br>
+    <span class="dim">Thursday, December 03, 2026 &nbsp;·&nbsp; 07:00 AM</span>
+  </div>
+  <hr class="eq">
+
+  <!-- WEATHER -->
+  <div class="section-head"><b>[ WEATHER ]</b></div>
+  <hr class="dsh">
+  <div class="weather-wrap">
+    <div class="weather-icon">     .---.
+   .(     ).
+  (___.___.)
+   *  *  *  *
+  *  *  *  *
+            </div>
+    <div class="weather-details">
+      <b>Overcast / Light Snow Likely</b>
+      <div class="row"><span>Now: <b>29°F</b> (Feels 24°F)</span><span>Wind: NW 12 mph</span></div>
+      <div class="row"><span>High: <b>34°F</b> &nbsp; Low: <b>24°F</b></span><span>Precip: 60%</span></div>
+      <div class="row"><span>Humidity: 78%</span><span>UV: 1 (Low)</span></div>
+      <div class="row"><span>Visibility: 4 mi</span><span>Pressure: 30.1 inHg ↓</span></div>
+      <div class="row"><span>Sunrise: 7:14 AM &nbsp; Sunset: 4:31 PM</span><span>Moon: Waxing Crescent 34%</span></div>
+    </div>
+  </div>
+
+  <!-- TODAY -->
+  <div class="section-head" style="margin-top:12px;"><b>[ TODAY ]</b></div>
+  <hr class="dsh">
+  <div style="margin-top:3px; line-height:1.6;">
+    <div class="mono" style="color:#8b1a1a;">  [!]  Review PR #47 — auth middleware rewrite &nbsp;<span class="dim">(due Dec 01)</span></div>
+    <div class="mono">  7:00 AM  Morning standup (Google Meet)</div>
+    <div class="mono">  [ ]  Write unit tests for escrow module</div>
+    <div class="mono">  [ ]  Reply to Mark re: Thursday lunch</div>
+    <div class="mono"> 12:30 PM  Lunch with Mark @ Elm Street Diner</div>
+    <div class="mono">  [ ]  Pick up dry cleaning</div>
+    <div class="mono">  7:30 PM  Movie night — Regal Cinema</div>
+  </div>
+
+  <!-- NEWS -->
+  <div class="section-head" style="margin-top:12px;"><b>[ NEWS ]</b></div>
+  <hr class="dsh">
+  <div style="margin-top:3px; line-height:1.5;">
+    <div class="news-item">Federal Reserve signals pause on rate hikes as inflation cools for the third consecutive month; markets respond positively.</div>
+    <div class="news-item">UN emergency session called after escalating tensions on Korean peninsula; US carrier group repositioned to Pacific.</div>
+    <div class="news-item">Wildfire containment reaches 80% in Southern California; evacuation orders lifted for three counties.</div>
+  </div>
+
+  <!-- MARKETS + ON THIS DAY -->
+  <div class="col2">
+    <div>
+      <div class="section-head"><b>[ MARKETS ]</b> <span class="dim">(prev. close)</span></div>
+      <hr class="dsh">
+      <table class="mkt-table">
+        <tr><td class="mkt-name">S&amp;P 500</td>   <td class="mkt-price">5,987.37</td><td class="mkt-chg up">+23.14 (+0.39%)</td></tr>
+        <tr><td class="mkt-name">Dow Jones</td> <td class="mkt-price">43,828.06</td><td class="mkt-chg up">+134.21 (+0.31%)</td></tr>
+        <tr><td class="mkt-name">Nasdaq</td>    <td class="mkt-price">19,621.68</td><td class="mkt-chg up">+87.56 (+0.45%)</td></tr>
+        <tr class="mkt-divider"><td colspan="3"></td></tr>
+        <tr><td class="mkt-name dim">Apple</td>  <td class="mkt-price">229.04</td><td class="mkt-chg dn">-1.23 (-0.53%)</td></tr>
+        <tr><td class="mkt-name dim">Nvidia</td> <td class="mkt-price">138.85</td><td class="mkt-chg up">+4.67 (+3.48%)</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="section-head"><b>[ ON THIS DAY ]</b></div>
+      <hr class="dsh">
+      <div class="on-this-day">
+        <b>1973</b> — Pioneer 10 becomes the first spacecraft to pass through the asteroid belt, reaching Jupiter's orbit and returning the first close-up images of the planet.<br><br>
+        <b>1992</b> — The first SMS text message is sent by engineer Neil Papworth, reading simply: <i>"Merry Christmas."</i>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUDOKU + WORD SEARCH -->
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-top:12px; align-items:start;">
+
+    <!-- Sudoku -->
+    <div>
+      <div class="section-head"><b>[ SUDOKU ]</b> <span class="dim">— Medium</span></div>
+      <hr class="dsh">
+      <div class="sudoku-grid" style="margin-top:4px;">  +-------+-------+-------+
+  | 5 3 . | . 7 . | . . . |
+  | 6 . . | 1 9 5 | . . . |
+  | . 9 8 | . . . | . 6 . |
+  +-------+-------+-------+
+  | 8 . . | . 6 . | . . 3 |
+  | 4 . . | 8 . 3 | . . 1 |
+  | 7 . . | . 2 . | . . 6 |
+  +-------+-------+-------+
+  | . 6 . | . . . | 2 8 . |
+  | . . . | 4 1 9 | . . 5 |
+  | . . . | . 8 . | . 7 9 |
+  +-------+-------+-------+</div>
+      <div class="dim" style="margin-top:4px; font-size:11.5px;">Each row, col &amp; 3×3 box contains 1–9 once.</div>
+    </div>
+
+    <!-- Word Search -->
+    <div>
+      <div class="section-head"><b>[ WORD SEARCH ]</b> <span class="dim">— Space</span></div>
+      <hr class="dsh">
+      <div class="sudoku-grid" style="margin-top:4px; letter-spacing: 3px;">  A S T E R O I D V K L M
+  N Q U A S A R B F G H C
+  E O R B I T P U L S A R
+  B C D E F G H I J K L M
+  U S A T U R N O P Q R S
+  L T U V W X Y Z A B C D
+  A E F G H I J K L M N O
+  P Q R S T U V W X Y Z A
+  G A L A X Y B C D E F G
+  H I J K L M N O V A P Q
+  C O M E T R S T U V W X
+  M O O N Y Z A B C D E F</div>
+      <div style="margin-top:7px; display:grid; grid-template-columns: 1fr 1fr; gap:0 8px; font-size:11.5px;">
+        <div class="dim">□ ASTEROID<br>□ COMET<br>□ GALAXY<br>□ MOON</div>
+        <div class="dim">□ NEBULA<br>□ NOVA<br>□ ORBIT<br>□ PULSAR</div>
+        <div class="dim" style="margin-top:3px;">□ QUASAR</div>
+        <div class="dim" style="margin-top:3px;">□ SATURN</div>
+      </div>
+    </div>
+
+  </div>
+
+  <hr class="eq" style="margin-top:14px;">
+  <div style="text-align:center; margin-top:4px;" class="dim">END OF DIGEST</div>
+
+  <div class="tear">✂ &nbsp;&nbsp;&nbsp; TEAR HERE &nbsp;&nbsp;&nbsp; ✂</div>
+</div>
+</body>
+</html>

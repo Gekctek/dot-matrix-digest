@@ -1,0 +1,17 @@
+[Unit]
+Description=Dot Matrix Digest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/dot-matrix-digest
+ExecStart=/home/pi/dot-matrix-digest/venv/bin/python main.py
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
