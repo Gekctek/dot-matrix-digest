@@ -9,7 +9,7 @@ A self-hosted morning digest that prints automatically on an Epson LX-350 dot ma
 - **Weather** — current conditions, high/low, wind, UV, pressure, sunrise/sunset, moon phase, ASCII art icon
 - **Today** — Google Calendar events and Google Tasks due today or overdue, merged and sorted by time
 - **News** — AI-filtered top stories from configured RSS feeds (falls back to top 3 without AI)
-- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist (previous close, change, %)
+- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %)
 - **Sudoku** — freshly generated puzzle, configurable difficulty
 - **Word Search** — themed grid (Space, Weather, Ocean, Geology, Cooking, Aviation)
 - **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered
@@ -78,8 +78,8 @@ news:
 
 markets:
   watchlist:
-    - symbol: AAPL
-      name: Apple
+    - symbol: BTC-USD
+      name: Bitcoin
 
 ai:
   api_key: ""              # Anthropic key — leave blank to disable
@@ -122,7 +122,7 @@ dot-matrix-digest/
     ├── feeds.py         # raw RSS fetcher
     ├── gcal.py          # Google Calendar
     ├── gtasks.py        # Google Tasks
-    ├── market.py        # stock/index prices via yfinance
+    ├── market.py        # stock/index/crypto prices via yfinance
     ├── news.py          # news aggregator
     ├── sudoku.py        # puzzle generator
     ├── weather.py       # weather fetcher

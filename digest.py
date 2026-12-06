@@ -39,10 +39,10 @@ def run(config_path: str = "config.yaml"):
 
     out += layout.header("MORNING DIGEST")
 
+    section_safe("Weather", lambda: layout.weather_section(weather.fetch(config.get("weather", {}))))
+
     if config.get("agenda", {}).get("enabled", True):
         section_safe("Today", lambda: layout.agenda_section(agenda.fetch(config.get("agenda", {}))))
-
-    section_safe("Weather", lambda: layout.weather_section(weather.fetch(config.get("weather", {}))))
 
     def build_news():
         result = bytearray()
@@ -52,12 +52,10 @@ def run(config_path: str = "config.yaml"):
                 headlines = ai_filter.filter_headlines(ai, headlines)
             else:
                 headlines = headlines[:3]
-            items = headlines
+            summary = None
             if ai_conf.get("summarize_news", False):
                 summary = ai_summarize.summarize_headlines(ai, headlines)
-                if summary:
-                    items = [summary] + headlines
-            result += layout.section(source_name, items)
+            result += layout.news_section(source_name, headlines, summary)
         return bytes(result)
 
     section_safe("News", build_news)
@@ -76,7 +74,7 @@ def run(config_path: str = "config.yaml"):
     out += layout.footer()
 
     printer.reset()
-    printer.print_text(bytes(out).decode("ascii", errors="replace"))
+    printer.write(bytes(out))
     printer.feed(4)
 
     if errors:

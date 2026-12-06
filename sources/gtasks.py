@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from googleapiclient.discovery import build
 from auth.google import get_credentials
 
@@ -10,7 +10,7 @@ def fetch(config: dict) -> list[dict]:
     creds = get_credentials(creds_file, token_file)
     service = build("tasks", "v1", credentials=creds)
 
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now().date()  # local date; due dates below are plain calendar dates
     task_lists = config.get("task_lists", ["@default"])
     tasks = []
 
@@ -30,6 +30,7 @@ def fetch(config: dict) -> list[dict]:
             if not due_str:
                 continue
 
+            # Google stores a task's due date as midnight UTC; the date part is the day the user picked.
             due_date = datetime.fromisoformat(due_str.replace("Z", "+00:00")).date()
             if due_date > today:
                 continue

@@ -33,19 +33,18 @@ weather:
 news:
   rss_feeds:
     - url: "https://feeds.bbci.co.uk/news/rss.xml"
-      name: BBC News
-      max_items: 5
-    - url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"
-      name: NY Times
+      name: News
       max_items: 5
 
 markets:
   enabled: true
   watchlist:
-    - symbol: AAPL
-      name: Apple
-    - symbol: NVDA
-      name: Nvidia
+    - symbol: BTC-USD
+      name: Bitcoin
+    - symbol: ETH-USD
+      name: Ethereum
+    - symbol: ICP-USD
+      name: ICP
 
 sudoku:
   enabled: true

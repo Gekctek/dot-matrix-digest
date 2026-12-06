@@ -4,3 +4,7 @@ __pycache__/
 config.local.yaml
 venv/
 .venv/
+
+# Google OAuth secrets -- never commit
+credentials.json
+token.json

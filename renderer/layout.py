@@ -40,24 +40,125 @@ def section(title: str, items: list[str]) -> bytes:
     return bytes(out)
 
 
+def _bold_prefix(wrapped: str, prefix: str) -> bytes:
+    """Encode wrapped text with the part matching `prefix` in bold.
+
+    Matches by counting non-space characters so it survives textwrap's line breaks.
+    """
+    target = sum(1 for ch in prefix if not ch.isspace())
+    start = len(wrapped) - len(wrapped.lstrip())  # skip the leading indent
+    seen, end = 0, start
+    while end < len(wrapped) and seen < target:
+        if not wrapped[end].isspace():
+            seen += 1
+        end += 1
+    return (wrapped[:start].encode() + escp.BOLD_ON + wrapped[start:end].encode()
+            + escp.BOLD_OFF + wrapped[end:].encode())
+
+
+def news_section(title: str, headlines: list[str], summary: str | None = None) -> bytes:
+    """Like section(), but each headline's title (before ' -- ') prints in bold."""
+    out = bytearray()
+    out += b"\n"
+    out += escp.BOLD_ON
+    out += f"[ {title.upper()} ]\n".encode()
+    out += escp.BOLD_OFF
+    out += divider()
+    if summary:
+        out += textwrap.fill(summary, width=COLS - 2, initial_indent="  ", subsequent_indent="  ").encode()
+        out += b"\n\n"
+    for item in headlines:
+        wrapped = textwrap.fill(item, width=COLS - 2, initial_indent="  ", subsequent_indent="    ")
+        out += _bold_prefix(wrapped, item.split(" -- ", 1)[0])
+        out += b"\n"
+    return bytes(out)
+
+
+def _segs(parts: list[tuple[str, bool]]) -> bytes:
+    """Encode (text, bold) pieces, emitting ESC/P bold codes only where bold changes."""
+    out = bytearray()
+    bold = False
+    for text, b in parts:
+        if not text:
+            continue
+        if b != bold:
+            out += escp.BOLD_ON if b else escp.BOLD_OFF
+            bold = b
+        out += text.encode()
+    if bold:
+        out += escp.BOLD_OFF
+    return bytes(out)
+
+
+def _field(label: str, value, width: int = 0) -> list[tuple[str, bool]]:
+    """A bold 'Label:' then its value, padded to `width` visible chars if given."""
+    value_text = f" {value}"
+    if width:
+        value_text = value_text.ljust(width - len(label) - 1)
+    return [(f"{label}:", True), (value_text, False)]
+
+
+HALF = 37  # half-page column width: 2 + 37 + 4 + 37 = 80
+GAP = 4
+
+
+def _two_columns(left: list, right: list) -> bytes:
+    """Join two lists of segment-lines (see _segs) side by side across the page."""
+    def width(parts):
+        return sum(len(t) for t, _ in parts)
+
+    out = bytearray()
+    for i in range(max(len(left), len(right))):
+        l = left[i] if i < len(left) else []
+        r = right[i] if i < len(right) else []
+        line = [("  ", False)] + l + [(" " * (HALF - width(l) + GAP), False)] + r
+        out += _segs(line).rstrip() + b"\n"
+    return bytes(out)
+
+
 def weather_section(data: dict) -> bytes:
     if "error" in data:
         return section("Weather", [f"Unavailable: {data['error']}"])
 
-    icon_lines = weather_art.get(data.get("condition_key", "cloudy"))
-    icon_width = 14
+    key = data.get("condition_key", "cloudy")
+    icon_lines = weather_art.get(key)
+    icon_bold = weather_art.is_bold(key)
 
     uv = data.get("uv_index")
-    uv_str = f"UV: {uv} ({_uv_label(uv)})" if uv is not None else ""
+    precip = data.get("precip_chance")
+    LEFT = 30  # width of the left details column
+
+    def row(left, right=None):
+        parts = _field(*left, width=LEFT if right else 0)
+        if right:
+            parts += _field(*right)
+        return parts
 
     detail_lines = [
-        f"{data.get('description', '')}",
-        f"Now:  {data.get('temp', '?')}F (Feels {data.get('feels_like', '?')}F)   Wind: {data.get('wind_dir', '')} {data.get('wind_speed', '?')} mph",
-        f"High: {data.get('temp_high', '?')}F                       {uv_str}",
-        f"Low:  {data.get('temp_low', '?')}F                        Precip: {data.get('precip_chance', '?')}%",
-        f"Humid: {data.get('humidity', '?')}%  Vis: {data.get('visibility', '?')} mi  Pressure: {data.get('pressure', '?')} inHg",
-        f"Sunrise: {data.get('sunrise', '?')}   Sunset: {data.get('sunset', '?')}   Moon: {data.get('moon', '?')}",
+        row(("Now", f"{data.get('temp', '?')}F (feels {data.get('feels_like', '?')}F)"),
+            ("Wind", f"{data.get('wind_dir', '')} {data.get('wind_speed', '?')} mph")),
+        row(("High", f"{data.get('temp_high', '?')}F"),
+            ("UV", f"{uv} ({_uv_label(uv)})") if uv is not None else None),
+        row(("Low", f"{data.get('temp_low', '?')}F"),
+            ("Precip", f"{precip}%") if precip is not None else None),
+        row(("Humidity", f"{data.get('humidity', '?')}%"),
+            ("Pressure", f"{data.get('pressure', '?')} inHg")),
+        row(("Sunrise", data.get("sunrise", "?")),
+            ("Sunset", data.get("sunset", "?"))),
+        row(("Visibility", f"{data.get('visibility', '?')} mi"),
+            ("Moon", data.get("moon", "?"))),
     ]
+
+    # Left column: condition name (bold, centred, wrapped if long) above the icon.
+    ICON_COL = 18
+    desc = textwrap.wrap(data.get("description", "").strip(), ICON_COL) or [""]
+    left_lines = [(d.center(ICON_COL), True) for d in desc]
+    while icon_lines and not icon_lines[0].strip():
+        icon_lines = icon_lines[1:]
+    while icon_lines and not icon_lines[-1].strip():
+        icon_lines = icon_lines[:-1]
+    left_lines += [(line.center(ICON_COL), icon_bold) for line in icon_lines]
+    blank = (" " * ICON_COL, False)
 
     out = bytearray()
     out += b"\n"
@@ -66,62 +167,58 @@ def weather_section(data: dict) -> bytes:
     out += escp.BOLD_OFF
     out += divider()
 
-    for i in range(max(len(icon_lines), len(detail_lines))):
-        icon_part = icon_lines[i] if i < len(icon_lines) else " " * icon_width
-        detail_part = detail_lines[i] if i < len(detail_lines) else ""
-        line = f"  {icon_part}  {detail_part}"
-        out += line.encode()
+    for i in range(max(len(left_lines), len(detail_lines))):
+        left = left_lines[i] if i < len(left_lines) else blank
+        detail = detail_lines[i] if i < len(detail_lines) else []
+        out += _segs([("  ", False), left, ("  ", False)] + detail).rstrip()
         out += b"\n"
 
     return bytes(out)
 
 
 def agenda_section(items: list[dict]) -> bytes:
+    """Calendar events (left) and tasks (right) side by side."""
+    def wrap(text, prefix):
+        lines = textwrap.wrap(text, HALF - len(prefix)) or [""]
+        return [[(prefix if i == 0 else " " * len(prefix), False), (line, False)]
+                for i, line in enumerate(lines)]
+
+    events = [[("Calendar", True)]]
+    tasks = [[("Tasks", True)]]
+
+    # Name and time only, 24-hour clock. Google Tasks has no due *time* (the API only
+    # stores the date), so tasks show "Today" -- or "Overdue" if they slipped.
+    SLOT = 9  # "All day" / "Overdue" + 2 spaces
+    for item in items:
+        if item["type"] == "event":
+            if item.get("allday"):
+                when = "All day"
+            elif item.get("time"):
+                when = item["time"].strftime("%H:%M")
+            else:
+                when = ""
+            events += wrap(item["title"], f"{when:<{SLOT}}")
+
+        elif item["type"] == "task":
+            when = "Overdue" if item.get("overdue") else "Today"
+            tasks += wrap(item["title"], f"{when:<{SLOT}}")
+
+        elif item["type"] == "error":
+            target = tasks if item.get("source") == "tasks" else events
+            target += wrap(item["title"], "")
+
+    if len(events) == 1:
+        events.append([("Nothing scheduled.", False)])
+    if len(tasks) == 1:
+        tasks.append([("Nothing due.", False)])
+
     out = bytearray()
     out += b"\n"
     out += escp.BOLD_ON
     out += b"[ TODAY ]\n"
     out += escp.BOLD_OFF
     out += divider()
-
-    if not items:
-        out += b"  Nothing scheduled.\n"
-        return bytes(out)
-
-    for item in items:
-        if item["type"] == "event":
-            if item.get("allday"):
-                prefix = "  [ALL DAY]  "
-            else:
-                t = item["time"]
-                prefix = f"  {t.strftime('%I:%M %p').lstrip('0'):>8}  " if t else "            "
-            loc = f"  ({item['location']})" if item.get("location") else ""
-            line = textwrap.fill(
-                f"{item['title']}{loc}",
-                width=COLS - len(prefix),
-                initial_indent=prefix,
-                subsequent_indent=" " * len(prefix),
-            )
-            out += line.encode()
-            out += b"\n"
-
-        elif item["type"] == "task":
-            marker = "  [!] " if item.get("overdue") else "  [ ] "
-            due = ""
-            if item.get("overdue") and item.get("due"):
-                due = f"  (due {item['due'].strftime('%b %d')})"
-            line = textwrap.fill(
-                f"{item['title']}{due}",
-                width=COLS - len(marker),
-                initial_indent=marker,
-                subsequent_indent=" " * len(marker),
-            )
-            out += line.encode()
-            out += b"\n"
-
-        elif item["type"] == "error":
-            out += f"  {item['title']}\n".encode()
-
+    out += _two_columns(events, tasks)
     return bytes(out)
 
 
@@ -155,79 +252,77 @@ def market_section(data: dict) -> bytes:
     out = bytearray()
     out += b"\n"
     out += escp.BOLD_ON
-    out += b"[ MARKETS ]  (prev. close)\n"
+    out += b"[ MARKETS ]\n"
     out += escp.BOLD_OFF
     out += divider()
 
-    def fmt_row(name, symbol, close, change, pct):
-        arrow = "+" if change >= 0 else "-"
-        return f"  {name:<12} {symbol:<6}  {close:>10,.2f}   {arrow}{abs(change):>8,.2f}  ({arrow}{abs(pct):.2f}%)"
+    def pct(v):
+        return f"{v:+.2f}%" if v is not None else "n/a"
+
+    NAME_W = 40  # name + dot leaders + right-aligned price
+
+    def fmt_row(name, close, day_pct, week_pct):
+        # Dot leaders run from the name to a right-aligned price so the eye follows the row.
+        price = f"{close:,.2f}"
+        leader = " " + "." * (NAME_W - len(name) - len(price) - 2) + " "
+        return f"  {name}{leader}{price}   {pct(day_pct):>9}   {pct(week_pct):>9}"
+
+    out += f"  {'Price':>{NAME_W}}   {'Day':>9}   {'Week':>9}\n".encode()
 
     for row in data.get("indices", []):
-        out += fmt_row(row["name"], row["symbol"], row["close"], row["change"], row["pct"]).encode()
+        out += fmt_row(row["name"], row["close"], row["pct"], row["week_pct"]).encode()
         out += b"\n"
 
     if data.get("watchlist"):
         out += b"\n"
         for row in data["watchlist"]:
-            out += fmt_row(row["name"], row["symbol"], row["close"], row["change"], row["pct"]).encode()
+            out += fmt_row(row["name"], row["close"], row["pct"], row["week_pct"]).encode()
             out += b"\n"
 
     return bytes(out)
 
 
 def puzzles_section(puzzle: list[list[int]], sudoku_difficulty: str, ws: dict) -> bytes:
-    """Render sudoku (left) and word search (right) side by side in 80 cols."""
-    # Sudoku: 29 chars wide, word search: ~29 chars, gap: ~2
-    LEFT = 29   # sudoku column width (chars)
-    GAP  = 2
-    # RIGHT = COLS - LEFT - GAP = 49, but grid is 12*2-1=23 wide + 2 indent = 25
+    """Sudoku (left) and word search (right) side by side, each half the page.
 
-    sudoku_lines = []
-    sep = "+-------+-------+-------+"
-    sudoku_lines.append(f"[ SUDOKU ] {sudoku_difficulty.capitalize()}")
-    sudoku_lines.append("-" * LEFT)
-    sudoku_lines.append(sep)
+    The word list sits under the sudoku so both columns end at about the same line.
+    """
+    # HALF (37) = 9 sudoku cells * 4 + 1, and 13 word-search letters * 3 - 2
+    def cell(text, bold=False):
+        return [(text, bold)]
+
+    # --- Sudoku: plain grid; 3x3 box borders are the same lines printed in bold ---
+    def rule(box_line):
+        parts = []
+        for c in range(9):
+            parts += [("+", box_line or c % 3 == 0), ("---", box_line)]
+        return parts + [("+", True)]
+
+    left = [cell(f"[ SUDOKU ] {sudoku_difficulty.capitalize()}", True), cell("-" * HALF)]
     for r in range(9):
-        row = puzzle[r]
-        def fmt(c): return str(row[c]) if row[c] != 0 else "."
-        sudoku_lines.append(
-            f"| {fmt(0)} {fmt(1)} {fmt(2)}"
-            f" | {fmt(3)} {fmt(4)} {fmt(5)}"
-            f" | {fmt(6)} {fmt(7)} {fmt(8)} |"
-        )
-        if r in (2, 5, 8):
-            sudoku_lines.append(sep)
+        left.append(rule(r % 3 == 0))
+        parts = []
+        for c, v in enumerate(puzzle[r]):
+            parts += [("|", c % 3 == 0), (f" {v} " if v else "   ", False)]
+        left.append(parts + [("|", True)])
+    left.append(rule(True))
 
-    grid = ws["grid"]
+    # --- Word list under the sudoku, three columns ---
     words = ws["words"]
-    theme = ws["theme"]
+    left += [cell(""), cell("Word search words:", True), cell("")]
+    per_col = (len(words) + 2) // 3
+    for i in range(per_col):
+        row = [words[j] for j in range(i, len(words), per_col)]
+        left.append(cell("".join(f"{w:<13}" for w in row)))
 
-    ws_lines = []
-    ws_lines.append(f"[ WORD SEARCH ] {theme}")
-    ws_lines.append("-" * (COLS - LEFT - GAP))
-    for row in grid:
-        ws_lines.append(" ".join(row))
+    # --- Word search grid, a blank line between rows to keep it square on paper ---
+    right = [cell(f"[ WORD SEARCH ] {ws['theme']}", True), cell("-" * HALF)]
+    for i, grid_row in enumerate(ws["grid"]):
+        if i:
+            right.append(cell(""))
+        right.append(cell("  ".join(grid_row)))
 
-    # word list in two sub-columns
-    mid = (len(words) + 1) // 2
-    left_words  = words[:mid]
-    right_words = words[mid:]
-    col_w = (COLS - LEFT - GAP - 2) // 2
-    for i in range(max(len(left_words), len(right_words))):
-        lw = f"[ ] {left_words[i]}"  if i < len(left_words)  else ""
-        rw = f"[ ] {right_words[i]}" if i < len(right_words) else ""
-        ws_lines.append(f"{lw:<{col_w}}  {rw}")
-
-    out = bytearray()
-    out += b"\n"
-    for i in range(max(len(sudoku_lines), len(ws_lines))):
-        left_part  = sudoku_lines[i] if i < len(sudoku_lines) else ""
-        right_part = ws_lines[i]     if i < len(ws_lines)     else ""
-        line = f"{left_part:<{LEFT}}{' ' * GAP}{right_part}"
-        out += line.encode()
-        out += b"\n"
-    return bytes(out)
+    return b"\n" + _two_columns(left, right)
 
 
 def error_page(errors: list[tuple[str, str]]) -> bytes:

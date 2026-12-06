@@ -9,7 +9,7 @@ Setup:
   2. Create an OAuth 2.0 Client ID (Desktop app)
   3. Download the JSON and save it as credentials.json (or set path in config)
   4. Enable Calendar API and Tasks API for your project
-  5. Run `python auth/google.py` once to authorize
+  5. Run `python -m auth.google` once to authorize
 """
 import os
 from google.oauth2.credentials import Credentials

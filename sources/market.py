@@ -1,3 +1,4 @@
+import pandas as pd
 import yfinance as yf
 
 
@@ -9,17 +10,17 @@ INDICES = [
 
 
 def _fetch_ticker(symbol: str) -> dict | None:
+    """Latest close plus % change vs the previous close and vs the close a week earlier."""
     try:
-        t = yf.Ticker(symbol)
-        hist = t.history(period="2d")
-        if len(hist) < 1:
+        hist = yf.Ticker(symbol).history(period="1mo")["Close"].dropna()
+        if len(hist) < 2:
             return None
-        prev = hist.iloc[-1]
-        close = prev["Close"]
-        open_ = prev["Open"]
-        change = close - open_
-        pct = (change / open_) * 100
-        return {"close": close, "change": change, "pct": pct}
+        close = hist.iloc[-1]
+        prev = hist.iloc[-2]
+        # Compare by calendar date so it works for both weekday-only stocks and 24/7 crypto.
+        week_ago = hist[hist.index <= hist.index[-1] - pd.Timedelta(days=7)]
+        week_pct = (close / week_ago.iloc[-1] - 1) * 100 if len(week_ago) else None
+        return {"close": close, "pct": (close / prev - 1) * 100, "week_pct": week_pct}
     except Exception:
         return None
 

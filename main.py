@@ -39,14 +39,15 @@ def self_update(printer: Printer) -> bool:
             raise RuntimeError(result.stderr.strip())
 
         local  = subprocess.check_output(["git", "rev-parse", "HEAD"],        text=True).strip()
-        remote = subprocess.check_output(["git", "rev-parse", "origin/main"], text=True).strip()
+        # Track whatever branch is checked out (the repo uses master, not main).
+        remote = subprocess.check_output(["git", "rev-parse", "@{upstream}"], text=True).strip()
 
         if local == remote:
             print("[update] already up to date")
             return False
 
         print(f"[update] updating {local[:7]} -> {remote[:7]}")
-        subprocess.run(["git", "pull", "origin", "main"], check=True, timeout=60)
+        subprocess.run(["git", "pull", "--ff-only"], check=True, timeout=60)
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt"],
             check=True, timeout=120

@@ -58,6 +58,7 @@ def fetch_openweathermap(location: str, api_key: str) -> dict:
         "visibility":    round(d.get("visibility", 0) / 1609.34, 1),
         "pressure":      round(d["main"]["pressure"] * 0.02953, 2),
         "uv_index":      None,  # requires separate OWM call
+        "precip_chance": None,  # requires OWM forecast API
         "sunrise":       sunrise,
         "sunset":        sunset,
         "moon":          moon,
@@ -74,6 +75,11 @@ def fetch_wttr(location: str) -> dict:
     today = d["weather"][0]
     desc = cur["weatherDesc"][0]["value"]
     moon = d["weather"][0].get("astronomy", [{}])[0]
+    hourly = today.get("hourly", [])
+    precip = max(
+        (max(int(h.get("chanceofrain", 0)), int(h.get("chanceofsnow", 0))) for h in hourly),
+        default=None,
+    )
 
     return {
         "condition_key": _condition_key(desc),
@@ -88,6 +94,7 @@ def fetch_wttr(location: str) -> dict:
         "visibility":    float(cur["visibility"]),
         "pressure":      round(int(cur["pressure"]) * 0.02953, 2),
         "uv_index":      int(cur.get("uvIndex", 0)),
+        "precip_chance": precip,
         "sunrise":       moon.get("sunrise", ""),
         "sunset":        moon.get("sunset", ""),
         "moon":          _moon_phase(datetime.now()),

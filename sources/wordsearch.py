@@ -16,7 +16,7 @@ DIRECTIONS = [
     (1, 1), (1, -1), (-1, 1), (-1, -1),
 ]
 
-SIZE = 12
+SIZE = 13
 
 
 def _place(grid, word, row, col, dr, dc) -> bool:
@@ -38,7 +38,7 @@ def generate(seed: int = None) -> dict:
     theme, words = rng.choice(list(THEMES.items()))
     words = [w for w in words if len(w) <= SIZE]
     rng.shuffle(words)
-    words = words[:8]
+    words = words[:10]
 
     grid = [['.' ] * SIZE for _ in range(SIZE)]
 

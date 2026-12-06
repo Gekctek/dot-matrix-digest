@@ -1,4 +1,4 @@
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 from googleapiclient.discovery import build
 from auth.google import get_credentials
 
@@ -10,7 +10,8 @@ def fetch(config: dict) -> list[dict]:
     creds = get_credentials(creds_file, token_file)
     service = build("calendar", "v3", credentials=creds)
 
-    now = datetime.now(timezone.utc)
+    # Local midnight to midnight (system timezone), not UTC -- otherwise US evenings get cut off.
+    now = datetime.now().astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     end   = start + timedelta(days=1)
 

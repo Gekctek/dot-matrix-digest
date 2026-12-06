@@ -9,13 +9,13 @@ def fetch(config: dict) -> list[dict]:
         try:
             items += gcal.fetch(config.get("calendar", {}))
         except Exception as e:
-            items.append({"type": "error", "title": f"Calendar unavailable: {e}"})
+            items.append({"type": "error", "source": "calendar", "title": f"Calendar unavailable: {e}"})
 
     if config.get("tasks", {}).get("enabled", True):
         try:
             items += gtasks.fetch(config.get("tasks", {}))
         except Exception as e:
-            items.append({"type": "error", "title": f"Tasks unavailable: {e}"})
+            items.append({"type": "error", "source": "tasks", "title": f"Tasks unavailable: {e}"})
 
     # sort: timed events first (by time), then all-day events, then tasks
     def sort_key(item):

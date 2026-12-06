@@ -92,7 +92,7 @@ pip install google-auth-oauthlib google-api-python-client
 
 # run the auth flow (opens a browser):
 cd ~/git/dot-matrix-digest
-python auth/google.py
+python -m auth.google   # run from the project folder
 ```
 
 This saves `token.json` locally.
@@ -183,7 +183,7 @@ To force an immediate update manually:
 
 ```bash
 cd ~/dot-matrix-digest
-git pull origin main
+git pull
 venv/bin/pip install -r requirements.txt
 sudo systemctl restart dot-matrix-digest
 ```
@@ -195,7 +195,7 @@ sudo systemctl restart dot-matrix-digest
 | Problem | Fix |
 |---------|-----|
 | `Permission denied` on printer | Re-run step 4, make sure you logged out and back in |
-| Google token expired | Re-run `python auth/google.py` on desktop, re-scp `token.json` |
+| Google token expired | Re-run `python -m auth.google` on desktop, re-scp `token.json` |
 | Service not starting | `journalctl -u dot-matrix-digest -n 50` |
 | Wrong time on print | `sudo timedatectl set-timezone America/New_York` |
 | Pi can't find printer | Unplug/replug USB, run `dmesg | grep usb` to confirm it's detected |

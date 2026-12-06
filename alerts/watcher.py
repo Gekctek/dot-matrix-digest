@@ -1,3 +1,4 @@
+import textwrap
 import time
 import threading
 import feedparser
@@ -26,7 +27,7 @@ class AlertWatcher:
                 summary = entry.get("summary", "")
                 text = f"{title} {summary}".lower()
                 if any(kw in text for kw in self.keywords):
-                    self.on_alert(f"{title}\n{summary[:200]}")
+                    self.on_alert(f"{title}\n{textwrap.shorten(summary, width=200, placeholder='...')}")
 
     def _loop(self):
         while not self._stop.wait(self.interval):
