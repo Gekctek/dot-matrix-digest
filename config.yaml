@@ -26,9 +26,9 @@ agenda:
       - "@default"
 
 weather:
-  provider: openweathermap  # openweathermap | wttr.in
+  provider: wttr.in        # wttr.in (no key needed) | openweathermap (needs api_key)
   api_key: ""
-  location: ""             # city name or lat,lon
+  location: ""             # city name or lat,lon; blank = auto-detect from your IP
 
 news:
   rss_feeds:
