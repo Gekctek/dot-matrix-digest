@@ -2,11 +2,19 @@ import requests
 from datetime import datetime, timezone
 
 
+_KNOWN_NEW = datetime(2000, 1, 6, tzinfo=timezone.utc)
+_CYCLE = 29.53058867
+
+
+def _moon_fraction(date: datetime) -> float:
+    """Position in the lunar cycle: 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter."""
+    days = (date.replace(tzinfo=timezone.utc) - _KNOWN_NEW).total_seconds() / 86400
+    return (days % _CYCLE) / _CYCLE
+
+
 def _moon_phase(date: datetime) -> str:
-    known_new = datetime(2000, 1, 6, tzinfo=timezone.utc)
-    cycle = 29.53058867
-    days = (date.replace(tzinfo=timezone.utc) - known_new).total_seconds() / 86400
-    phase = days % cycle
+    cycle = _CYCLE
+    phase = _moon_fraction(date) * cycle
     if phase < 1.85:   return "New Moon"
     if phase < 7.38:   return "Waxing Crescent"
     if phase < 9.22:   return "First Quarter"
@@ -62,6 +70,7 @@ def fetch_openweathermap(location: str, api_key: str) -> dict:
         "sunrise":       sunrise,
         "sunset":        sunset,
         "moon":          moon,
+        "moon_fraction": _moon_fraction(datetime.now()),
     }
 
 
@@ -98,6 +107,7 @@ def fetch_wttr(location: str) -> dict:
         "sunrise":       moon.get("sunrise", ""),
         "sunset":        moon.get("sunset", ""),
         "moon":          _moon_phase(datetime.now()),
+        "moon_fraction": _moon_fraction(datetime.now()),
     }
 
 

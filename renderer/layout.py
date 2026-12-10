@@ -116,6 +116,31 @@ def _two_columns(left: list, right: list) -> bytes:
     return bytes(out)
 
 
+def _moon_bands(fraction: float, text_lines: int, col_chars: int) -> list[tuple[bytes, bytes]]:
+    """Render the moon as ESC/P graphics, split per text line into (8-row, 4-row) bands.
+
+    The disc is as tall as `text_lines` lines (6 lines = 1 inch) and is centred in a
+    column `col_chars` characters wide (10 cpi).
+    """
+    rows = text_lines * escp.DOTS_PER_TEXT_LINE
+    inches = rows / escp.GRAPHICS_DPI_Y
+    width = round(inches * escp.GRAPHICS_DPI_X)
+    pad = round((col_chars / 10 - inches) / 2 * escp.GRAPHICS_DPI_X)
+    bitmap = weather_art.moon_bitmap(fraction, width, rows)
+
+    def band(top: int, height: int) -> bytes:
+        cols = bytearray(pad)
+        for c in range(width):
+            byte = 0
+            for k in range(height):
+                if bitmap[top + k][c]:
+                    byte |= 0x80 >> k
+            cols.append(byte)
+        return escp.bit_image(bytes(cols))
+
+    return [(band(t, 8), band(t + 8, 4)) for t in range(0, rows, escp.DOTS_PER_TEXT_LINE)]
+
+
 def weather_section(data: dict) -> bytes:
     if "error" in data:
         return section("Weather", [f"Unavailable: {data['error']}"])
@@ -126,12 +151,12 @@ def weather_section(data: dict) -> bytes:
 
     uv = data.get("uv_index")
     precip = data.get("precip_chance")
-    LEFT = 30  # width of the left details column
+    # Columns: 2 + ICON_COL 16 + 2 + LEFT 23 + RIGHT 20 + 2 + MOON_COL 15 = 80
+    ICON_COL, LEFT, RIGHT, MOON_COL = 16, 23, 20, 15
 
     def row(left, right=None):
-        parts = _field(*left, width=LEFT if right else 0)
-        if right:
-            parts += _field(*right)
+        parts = _field(*left, width=LEFT)
+        parts += _field(*right, width=RIGHT) if right else [(" " * RIGHT, False)]
         return parts
 
     detail_lines = [
@@ -145,12 +170,10 @@ def weather_section(data: dict) -> bytes:
             ("Pressure", f"{data.get('pressure', '?')} inHg")),
         row(("Sunrise", data.get("sunrise", "?")),
             ("Sunset", data.get("sunset", "?"))),
-        row(("Visibility", f"{data.get('visibility', '?')} mi"),
-            ("Moon", data.get("moon", "?"))),
+        row(("Visibility", f"{data.get('visibility', '?')} mi")),
     ]
 
     # Left column: condition name (bold, centred, wrapped if long) above the icon.
-    ICON_COL = 18
     desc = textwrap.wrap(data.get("description", "").strip(), ICON_COL) or [""]
     left_lines = [(d.center(ICON_COL), True) for d in desc]
     while icon_lines and not icon_lines[0].strip():
@@ -158,7 +181,16 @@ def weather_section(data: dict) -> bytes:
     while icon_lines and not icon_lines[-1].strip():
         icon_lines = icon_lines[:-1]
     left_lines += [(line.center(ICON_COL), icon_bold) for line in icon_lines]
-    blank = (" " * ICON_COL, False)
+
+    # Right column: a 1-inch moon printed as bit-image graphics across the first
+    # MOON_LINES text lines, with the phase name as text underneath.
+    MOON_LINES = 6
+    moon_bands = []
+    if data.get("moon_fraction") is not None:
+        moon_bands = _moon_bands(data["moon_fraction"], MOON_LINES, MOON_COL)
+    moon_lines = [None] * len(moon_bands)
+    if data.get("moon"):
+        moon_lines.append((data["moon"].center(MOON_COL).rstrip(), True))
 
     out = bytearray()
     out += b"\n"
@@ -167,11 +199,24 @@ def weather_section(data: dict) -> bytes:
     out += escp.BOLD_OFF
     out += divider()
 
-    for i in range(max(len(left_lines), len(detail_lines))):
-        left = left_lines[i] if i < len(left_lines) else blank
-        detail = detail_lines[i] if i < len(detail_lines) else []
-        out += _segs([("  ", False), left, ("  ", False)] + detail).rstrip()
-        out += b"\n"
+    blank_icon = (" " * ICON_COL, False)
+    blank_detail = [(" " * (LEFT + RIGHT), False)]
+    for i in range(max(len(left_lines), len(detail_lines), len(moon_lines))):
+        left = left_lines[i] if i < len(left_lines) else blank_icon
+        detail = detail_lines[i] if i < len(detail_lines) else blank_detail
+        moon = moon_lines[i] if i < len(moon_lines) else None
+        text = _segs([("  ", False), left, ("  ", False)] + detail + [("  ", False)])
+        if i < len(moon_bands):
+            # Text + top 8 dot rows, nudge down, bottom 4 rows, nudge to the next line.
+            upper, lower = moon_bands[i]
+            if i == 0:
+                out += escp.UNIDIRECTIONAL_ON
+            out += text + upper + escp.micro_feed(24)
+            out += b" " * (2 + ICON_COL + 2 + LEFT + RIGHT + 2) + lower + escp.micro_feed(12)
+            if i == len(moon_bands) - 1:
+                out += escp.UNIDIRECTIONAL_OFF
+        else:
+            out += (text + (_segs([moon]) if moon else b"")).rstrip() + b"\n"
 
     return bytes(out)
 
