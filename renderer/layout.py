@@ -12,7 +12,7 @@ def divider(char: str = "-") -> bytes:
 
 def header(title: str, date: datetime = None) -> bytes:
     date = date or datetime.now()
-    date_str = date.strftime("%A, %B %d, %Y  %I:%M %p")
+    date_str = date.strftime("%A, %B %d, %Y  %H:%M")
     out = bytearray()
     out += escp.BOLD_ON
     out += escp.DOUBLE_WIDTH_ON
@@ -267,29 +267,68 @@ def agenda_section(items: list[dict]) -> bytes:
     return bytes(out)
 
 
-def sudoku_section(puzzle: list[list[int]], difficulty: str = "medium") -> bytes:
-    out = bytearray()
-    out += b"\n"
-    out += escp.BOLD_ON
-    out += f"[ SUDOKU ]  Difficulty: {difficulty.capitalize()}\n".encode()
-    out += escp.BOLD_OFF
-    out += divider()
+def _sudoku_lines(puzzle: list[list[int]], difficulty: str) -> list[list[tuple[str, bool]]]:
+    """Sudoku as (text, bold) lines: a plain grid whose 3x3 box borders print in bold."""
+    def rule(box_line):
+        parts = []
+        for c in range(9):
+            parts += [("+", box_line or c % 3 == 0), ("---", box_line)]
+        return parts + [("+", True)]
 
-    sep = "  +-------+-------+-------+\n"
-    out += sep.encode()
+    lines = [[(f"[ SUDOKU ] {difficulty.capitalize()}", True)], [("-" * HALF, False)]]
     for r in range(9):
-        row = puzzle[r]
-        def fmt(c): return str(row[c]) if row[c] != 0 else "."
-        line = (
-            f"  | {fmt(0)} {fmt(1)} {fmt(2)}"
-            f" | {fmt(3)} {fmt(4)} {fmt(5)}"
-            f" | {fmt(6)} {fmt(7)} {fmt(8)} |\n"
-        )
-        out += line.encode()
-        if r in (2, 5, 8):
-            out += sep.encode()
+        lines.append(rule(r % 3 == 0))
+        parts = []
+        for c, v in enumerate(puzzle[r]):
+            parts += [("|", c % 3 == 0), (f" {v} " if v else "   ", False)]
+        lines.append(parts + [("|", True)])
+    lines.append(rule(True))
+    return lines
 
-    out += b"  Each row, column, and 3x3 box must contain 1-9 exactly once.\n"
+
+def sudoku_section(puzzle: list[list[int]], difficulty: str = "medium") -> bytes:
+    """Standalone sudoku in the same style as the digest's puzzles section."""
+    out = bytearray(b"\n")
+    for line in _sudoku_lines(puzzle, difficulty):
+        out += _segs(line) + b"\n"
+    return bytes(out)
+
+
+def sudoku_large(puzzle: list[list[int]], difficulty: str = "medium", indent: int = 3) -> bytes:
+    """A big standalone sudoku: 6x4-character cells (0.6" wide by 0.67" tall at 10 cpi, 6 lpi)
+    with double-width bold digits. 64 columns wide plus indent, so it fits narrow paper too."""
+    pad = " " * indent
+
+    def rule(box_line):
+        parts = [(pad, False)]
+        for c in range(9):
+            parts += [("+", box_line or c % 3 == 0), ("------", box_line)]
+        return _segs(parts + [("+", True)]) + b"\n"
+
+    def spacer():
+        parts = [(pad, False)]
+        for c in range(9):
+            parts += [("|", c % 3 == 0), ("      ", False)]
+        return _segs(parts + [("|", True)]) + b"\n"
+
+    def digits(row):
+        out = bytearray(pad.encode())
+        for c, v in enumerate(row):
+            out += _segs([("|", c % 3 == 0)])
+            if v:
+                # A double-width character fills two columns: 2 + 2 + 2 = 6.
+                out += b"  " + escp.BOLD_ON + escp.DOUBLE_WIDTH_ON + str(v).encode()
+                out += escp.DOUBLE_WIDTH_OFF + escp.BOLD_OFF + b"  "
+            else:
+                out += b"      "
+        return bytes(out) + _segs([("|", True)]) + b"\n"
+
+    out = bytearray(b"\n")
+    out += _segs([(pad, False), (f"[ SUDOKU ] {difficulty.capitalize()}", True)]) + b"\n\n"
+    for r in range(9):
+        out += rule(r % 3 == 0)
+        out += spacer() + digits(puzzle[r]) + spacer()
+    out += rule(True)
     return bytes(out)
 
 
@@ -336,21 +375,7 @@ def puzzles_section(puzzle: list[list[int]], sudoku_difficulty: str, ws: dict) -
     def cell(text, bold=False):
         return [(text, bold)]
 
-    # --- Sudoku: plain grid; 3x3 box borders are the same lines printed in bold ---
-    def rule(box_line):
-        parts = []
-        for c in range(9):
-            parts += [("+", box_line or c % 3 == 0), ("---", box_line)]
-        return parts + [("+", True)]
-
-    left = [cell(f"[ SUDOKU ] {sudoku_difficulty.capitalize()}", True), cell("-" * HALF)]
-    for r in range(9):
-        left.append(rule(r % 3 == 0))
-        parts = []
-        for c, v in enumerate(puzzle[r]):
-            parts += [("|", c % 3 == 0), (f" {v} " if v else "   ", False)]
-        left.append(parts + [("|", True)])
-    left.append(rule(True))
+    left = _sudoku_lines(puzzle, sudoku_difficulty)
 
     # --- Word list under the sudoku, three columns ---
     words = ws["words"]
@@ -377,7 +402,7 @@ def error_page(errors: list[tuple[str, str]]) -> bytes:
     out += escp.BOLD_ON
     out += b"  *** DIGEST ERROR REPORT ***\n"
     out += escp.BOLD_OFF
-    out += f"  {datetime.now().strftime('%A, %B %d, %Y  %I:%M %p')}\n".encode()
+    out += f"  {datetime.now().strftime('%A, %B %d, %Y  %H:%M')}\n".encode()
     out += divider("!")
     for section, msg in errors:
         out += b"\n"

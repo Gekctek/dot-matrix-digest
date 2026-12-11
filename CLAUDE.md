@@ -38,6 +38,7 @@ A Python service that prints a personalized morning digest on an Epson LX-350 do
 |--------|--------|-----|------------|
 | Weather | `sources/weather.py` | wttr.in (default) or OpenWeatherMap | No / Optional |
 | News | `sources/news.py` + `sources/feeds.py` | RSS | No |
+| Local news | `sources/ourmidland.py` | Midland Daily News homepage scrape (`type: ourmidland` feed entry; site blocks its RSS) | No |
 | Markets | `sources/market.py` | Yahoo Finance via yfinance | No |
 | Calendar | `sources/gcal.py` | Google Calendar API v3 | OAuth2 token |
 | Tasks | `sources/gtasks.py` | Google Tasks API v1 | OAuth2 token |
@@ -75,3 +76,7 @@ A minimal `http.server`-based server listens on port 8080 (configurable). `GET /
 - `auth/google.py` scopes — adding scopes requires re-authorizing (new browser flow)
 - The moon graphics timing in `weather_section` — each moon line must advance exactly 36/216" (24 + 12) or the following text lines drift
 - The printer reset sequence (`ESC @`) at the start of each print — LX-350 needs this or formatting carries over from the previous job
+
+## Time
+
+`tzsetup.apply(config)` sets the process timezone from `schedule.timezone`, so printed times and the schedule ignore the host clock's zone. All printed times are 24-hour.

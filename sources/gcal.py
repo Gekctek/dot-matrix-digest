@@ -32,7 +32,7 @@ def fetch(config: dict) -> list[dict]:
             is_allday  = "date" in e["start"] and "dateTime" not in e["start"]
             dt = None
             if not is_allday:
-                dt = datetime.fromisoformat(start_raw)
+                dt = datetime.fromisoformat(start_raw).astimezone()
 
             events.append({
                 "type":    "event",

@@ -197,5 +197,5 @@ sudo systemctl restart dot-matrix-digest
 | `Permission denied` on printer | Re-run step 4, make sure you logged out and back in |
 | Google token expired | Re-run `python -m auth.google` on desktop, re-scp `token.json` |
 | Service not starting | `journalctl -u dot-matrix-digest -n 50` |
-| Wrong time on print | `sudo timedatectl set-timezone America/New_York` |
+| Wrong time on print | Set `schedule.timezone` in `config.yaml` (the digest uses it, not the system clock's zone) |
 | Pi can't find printer | Unplug/replug USB, run `dmesg | grep usb` to confirm it's detected |

@@ -13,11 +13,14 @@ from printer.device import Printer
 from ai import client as ai_client
 from ai import summarize as ai_summarize
 import digest
+import tzsetup
 
 
 def load_config(path: str = "config.yaml") -> dict:
     with open(path) as f:
-        return yaml.safe_load(f)
+        config = yaml.safe_load(f)
+    tzsetup.apply(config)
+    return config
 
 
 def print_alert(message: str, printer: Printer, ai, ai_conf: dict):

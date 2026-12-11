@@ -6,6 +6,14 @@ _KNOWN_NEW = datetime(2000, 1, 6, tzinfo=timezone.utc)
 _CYCLE = 29.53058867
 
 
+
+def _to_24h(t: str) -> str:
+    """wttr.in gives '07:58 AM'; convert to '07:58'. Leave anything else as is."""
+    try:
+        return datetime.strptime(t.strip(), "%I:%M %p").strftime("%H:%M")
+    except ValueError:
+        return t
+
 def _moon_fraction(date: datetime) -> float:
     """Position in the lunar cycle: 0 = new, 0.25 = first quarter, 0.5 = full, 0.75 = last quarter."""
     days = (date.replace(tzinfo=timezone.utc) - _KNOWN_NEW).total_seconds() / 86400
@@ -49,8 +57,8 @@ def fetch_openweathermap(location: str, api_key: str) -> dict:
     desc = d["weather"][0]["description"].capitalize()
     icon = d["weather"][0].get("icon", "")
 
-    sunrise = datetime.fromtimestamp(d["sys"]["sunrise"]).strftime("%-I:%M %p")
-    sunset  = datetime.fromtimestamp(d["sys"]["sunset"]).strftime("%-I:%M %p")
+    sunrise = datetime.fromtimestamp(d["sys"]["sunrise"]).strftime("%H:%M")
+    sunset  = datetime.fromtimestamp(d["sys"]["sunset"]).strftime("%H:%M")
     moon    = _moon_phase(datetime.now())
 
     return {
@@ -104,8 +112,8 @@ def fetch_wttr(location: str) -> dict:
         "pressure":      round(int(cur["pressure"]) * 0.02953, 2),
         "uv_index":      int(cur.get("uvIndex", 0)),
         "precip_chance": precip,
-        "sunrise":       moon.get("sunrise", ""),
-        "sunset":        moon.get("sunset", ""),
+        "sunrise":       _to_24h(moon.get("sunrise", "")),
+        "sunset":        _to_24h(moon.get("sunset", "")),
         "moon":          _moon_phase(datetime.now()),
         "moon_fraction": _moon_fraction(datetime.now()),
     }

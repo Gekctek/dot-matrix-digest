@@ -1,6 +1,7 @@
 """Print the morning digest on demand."""
 import traceback
 import yaml
+import tzsetup
 from sources import weather, news, sudoku, market, wordsearch, agenda
 from renderer import layout
 from printer.device import Printer
@@ -12,6 +13,7 @@ from ai import summarize as ai_summarize
 def run(config_path: str = "config.yaml"):
     with open(config_path) as f:
         config = yaml.safe_load(f)
+    tzsetup.apply(config)
 
     printer = Printer(
         device=config["printer"]["device"],

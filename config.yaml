@@ -8,7 +8,7 @@ printer:
 
 schedule:
   morning_time: "07:00"  # daily digest print time
-  timezone: "America/New_York"
+  timezone: "America/Detroit"   # used for all printed times and the schedule
 
 agenda:
   enabled: true
@@ -34,6 +34,9 @@ news:
   rss_feeds:
     - url: "https://feeds.bbci.co.uk/news/rss.xml"
       name: News
+      max_items: 5
+    - type: ourmidland     # Midland Daily News, scraped from the homepage
+      name: Local
       max_items: 5
 
 markets:

@@ -73,7 +73,10 @@ weather:
 news:
   rss_feeds:
     - url: "https://feeds.bbci.co.uk/news/rss.xml"
-      name: BBC News
+      name: News
+      max_items: 5
+    - type: ourmidland       # Midland Daily News (homepage scrape)
+      name: Local
       max_items: 5
 
 markets:
