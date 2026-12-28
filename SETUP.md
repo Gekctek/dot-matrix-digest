@@ -122,9 +122,22 @@ Minimum required settings to update:
 | `schedule.morning_time` | `07:00` | 24hr format |
 | `schedule.timezone` | `America/Detroit` | [TZ list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
 | `weather.api_key` | `abc123` | Only for `weather.provider: openweathermap`; wttr.in needs no key |
-| `news.rss_feeds` | see config | RSS feeds, or `type: ourmidland` for the Midland Daily News |
+| `news.interests` | see config | What the AI editor picks for you, in plain English |
+| `news.weights` | local/state 3, national/science 1, world 0 | Points added to a story's score (up to 20) by area |
+| `news.sources` | see config | RSS feeds, or `type: ourmidland` for the Midland Daily News |
 | `markets.watchlist` | see config | Add/remove tickers |
-| `ai.api_key` | `sk-ant-...` | Optional — Anthropic key for AI features |
+| `ai.api_key` | `sk-ant-...` | Optional. Put it in `config.local.yaml`, never in `config.yaml` (that file is public) |
+
+Create `~/dot-matrix-digest/config.local.yaml` for the API key, readable only by you:
+
+```yaml
+ai:
+  api_key: "your key"
+```
+
+```bash
+chmod 600 ~/dot-matrix-digest/config.local.yaml
+```
 
 ---
 
@@ -180,7 +193,7 @@ If already printing it returns `429 — Already printing, please wait.`
 
 ## 10. Updating
 
-Updates are pulled automatically every morning before the digest prints. The running service keeps using the code it started with, so new code takes effect after the next restart.
+Updates are pulled automatically every morning before the digest prints. The service then restarts itself so the digest prints with the new code. If the new version does not install or start, it goes back to the previous version and prints an error page along with the digest.
 
 If an update changes `config.yaml` and you have edited it on the Pi, the pull fails and an error page prints; resolve it with `git stash`, `git pull`, `git stash pop`.
 
@@ -199,6 +212,7 @@ sudo systemctl restart dot-matrix-digest
 
 | Problem | Fix |
 |---------|-----|
+| Page breaks miss the perforation | Line the paper up at the top of a sheet (Load/Eject the paper), then print again. Each print ends at the top of the next sheet, so it stays lined up |
 | `Permission denied` on printer | Re-run step 4, make sure you logged out and back in |
 | Google token expired | Re-run `python -m auth.google` on desktop, re-scp `token.json` |
 | Service not starting | `journalctl -u dot-matrix-digest -n 50` |

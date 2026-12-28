@@ -8,6 +8,9 @@ CONDENSED_OFF = b"\x12"
 DOUBLE_WIDTH_ON  = b"\x1b\x57\x01"
 DOUBLE_WIDTH_OFF = b"\x1b\x57\x00"
 FORM_FEED   = b"\x0c"
+# Page setup: 11-inch pages starting at the current line, never printing on the last 3
+# lines so long content skips the perforation. FORM_FEED then goes to the next page top.
+PAGE_SETUP  = b"\x1bC\x00\x0b" + b"\x1bN\x03"
 LINE_FEED   = b"\x0a"
 CR          = b"\x0d"
 

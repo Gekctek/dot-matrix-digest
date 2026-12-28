@@ -1,19 +1,14 @@
 """Print the morning digest on demand."""
 import traceback
-import yaml
-import tzsetup
+import settings
 from sources import weather, news, sudoku, market, agenda
 from renderer import layout
 from printer.device import Printer
 from ai import client as ai_client
-from ai import filter as ai_filter
-from ai import summarize as ai_summarize
 
 
 def run(config_path: str = "config.yaml"):
-    with open(config_path) as f:
-        config = yaml.safe_load(f)
-    tzsetup.apply(config)
+    config = settings.load(config_path)
 
     printer = Printer(
         device=config["printer"]["device"],
@@ -22,7 +17,6 @@ def run(config_path: str = "config.yaml"):
     )
 
     ai = ai_client.from_config(config)
-    ai_conf = config.get("ai", {})
 
     errors = []
     out = bytearray()
@@ -39,28 +33,13 @@ def run(config_path: str = "config.yaml"):
             print(f"[digest] ERROR in {name}: {e}")
             out += layout.section(f"{name} -- ERROR", [str(e)])
 
+    # Page 1: everything but the news.
     out += layout.header("MORNING DIGEST")
 
     section_safe("Weather", lambda: layout.weather_section(weather.fetch(config.get("weather", {}))))
 
     if config.get("agenda", {}).get("enabled", True):
         section_safe("Today", lambda: layout.agenda_section(agenda.fetch(config.get("agenda", {}))))
-
-    def build_news():
-        result = bytearray()
-        news_sections = news.fetch(config.get("news", {}))
-        for source_name, headlines in news_sections.items():
-            if ai_conf.get("filter_news", True):
-                headlines = ai_filter.filter_headlines(ai, headlines)
-            else:
-                headlines = headlines[:3]
-            summary = None
-            if ai_conf.get("summarize_news", False):
-                summary = ai_summarize.summarize_headlines(ai, headlines)
-            result += layout.news_section(source_name, headlines, summary)
-        return bytes(result)
-
-    section_safe("News", build_news)
 
     def build_markets_sudoku():
         markets = puzzle = None
@@ -79,11 +58,23 @@ def run(config_path: str = "config.yaml"):
 
     section_safe("Markets / Sudoku", build_markets_sudoku)
 
-    out += layout.footer()
+    # Page 2: news only.
+    front_page, out = out, bytearray()
+
+    printed_stories = []
+
+    def build_news():
+        page, stories = layout.news_page(news.build(config.get("news", {}), ai))
+        printed_stories.extend(stories)
+        return page
+
+    section_safe("News", build_news)
 
     printer.reset()
-    printer.write(bytes(out))
-    printer.feed(4)
+    printer.write(layout.pages(front_page, out))
+
+    if ai.enabled and printed_stories:
+        news.remember(printed_stories)
 
     if errors:
         printer.write(layout.error_page(errors))

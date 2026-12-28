@@ -19,14 +19,19 @@ A Python service that prints a personalized morning digest on an Epson LX-350 do
 ## Key conventions
 
 - **Printer output is bytes throughout.** All `layout.*` functions return `bytes`. The printer's `write()` method takes `bytes`, `print_text()` takes `str` and encodes it.
-- **All sections are fault-isolated in `digest.py`.** The `section_safe()` helper catches exceptions per section, records them, and prints an inline error notice so the rest of the digest still comes out. A full error report prints after the footer.
-- **Config is a single `config.yaml`.** No env vars, no `.env` files. `config.yaml` is committed, with blank API key fields: never commit a filled-in key. (`config.local.yaml` is gitignored, but nothing loads it.)
-- **AI is always optional.** `ai/client.py` returns an `AIClient` whose `.enabled` is `False` when no key is set. All `ai/filter.py` and `ai/summarize.py` functions check this and return passthrough values.
+- **All sections are fault-isolated in `digest.py`.** The `section_safe()` helper catches exceptions per section, records them, and prints an inline error notice so the rest of the digest still comes out. A full error report prints on its own page after the digest.
+- **Config is `config.yaml` with `config.local.yaml` merged on top** (`settings.load()`, which also applies the timezone). `config.yaml` is committed: never put a key in it. Secrets go in the gitignored `config.local.yaml`.
+- **AI is always optional.** `ai/client.py` returns an `AIClient` whose `.enabled` is `False` when no key is set. The news page falls back to plain headlines and alerts print as they are, including when a request fails.
 - **Printer columns = 80.** All layout functions assume 80-column output. `COLS = 80` is defined in `layout.py`.
 
 ## Page layout
 
-Order: header, Weather, Today, one section per news source, Markets + Sudoku, footer.
+Two 11" sheets: page 1 is the header, Weather, Today and Markets + Sudoku; page 2 is only news.
+
+- **The news page** (`sources/news.py` gathers, `ai/editor.py` picks and writes, `layout.news_page` fits) pools every source; all areas compete and each story is labelled with its area. The AI scores each story (importance + effect on the reader, 0-10 each) and the code adds `news.weights` by area and sorts; the scores are logged. The editor returns more than fits; the layout prints stories in order while there is room and fills the rest with "Also today" headlines, up to `PAGE_LINES`. `news_state.json` (gitignored) holds the last week's printed stories and the current page, which reprints reuse for 3 hours.
+
+- **Everything printed goes through `layout.pages()`**, including alerts and error pages. It sets the page length and ends with a form feed, so the paper always stops at the top of a sheet. Never end a job with loose line feeds: the next job takes wherever the paper stopped as its page top.
+- Content longer than a sheet runs on to another one, skipping the last 3 lines at the perforation (`escp.PAGE_SETUP`).
 
 - **Weather** has five columns: condition, wind, sun, moon, labelled readings. Each is 7 text lines tall (text, picture, text) so tops and bottoms line up. Column widths are at the top of `weather_section` and must total 80.
 - **The wind arrow points toward the compass direction on its label** (N is up), i.e. where the wind comes from. Under 2 km/h it shows "Calm" with still lines; with no known direction, "Variable" with an empty compass.
@@ -48,13 +53,13 @@ Order: header, Weather, Today, one section per news source, Markets + Sudoku, fo
 | Source | Module | API | Key needed |
 |--------|--------|-----|------------|
 | Weather | `sources/weather.py` | wttr.in (default) or OpenWeatherMap | No / Optional |
-| News | `sources/news.py` + `sources/feeds.py` | RSS | No |
-| Local news | `sources/ourmidland.py` | Midland Daily News homepage scrape (`type: ourmidland` feed entry; site blocks its RSS) | No |
+| News | `sources/news.py` | RSS plus article pages | No |
+| Local news | `sources/ourmidland.py` | Midland Daily News homepage scrape (`type: ourmidland` source; site blocks its RSS) | No |
 | Markets | `sources/market.py` | Yahoo Finance via yfinance | No |
 | Calendar | `sources/gcal.py` | Google Calendar API v3 | OAuth2 token |
 | Tasks | `sources/gtasks.py` | Google Tasks API v1 | OAuth2 token |
 | Sudoku | `sources/sudoku.py` | Generated locally | No |
-| AI filtering | `ai/filter.py` | Anthropic Claude API | Optional |
+| News editor | `ai/editor.py` | Anthropic Claude API, structured outputs, two requests per page | Optional |
 
 ## Google OAuth
 
@@ -66,7 +71,9 @@ Order: header, Weather, Today, one section per news source, Markets + Sudoku, fo
 
 ## Self-update
 
-`main.py` runs `git fetch` + `git pull` + `pip install` before each morning digest. If the update fails it prints an error page but still runs the digest with the current code. Modules are already imported, so pulled code takes effect only after the service restarts.
+`main.py` runs `git fetch` + `git pull` + `pip install` before each morning digest. HTTP-triggered prints do the same.
+
+After a successful update the process replaces itself (`os.execv`, same PID) with `main.py --print-now`, which loads the new code and prints the digest without checking for updates again. Before that, the new version must pass an import check. If installing or importing fails, `git reset --keep` returns to the previous commit, an error page prints, and the digest prints with the old code.
 
 ## HTTP trigger
 

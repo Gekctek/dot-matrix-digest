@@ -8,9 +8,11 @@ A self-hosted morning digest that prints automatically on an Epson LX-350 dot ma
 
 ## What it prints
 
+Two 11" sheets: weather, agenda, markets and sudoku on the first, news on the second.
+
 - **Weather** — condition, low-high, wind direction and speed, UV, sunrise-sunset with day length, moon phase, humidity, precipitation chance, pressure and visibility. Metric, with pictures printed as dot graphics
 - **Today** — Google Calendar events (left) and Google Tasks due today or overdue (right)
-- **News** — top stories, one section per configured source: RSS feeds, plus a scraper for the Midland Daily News. Optional AI filtering
+- **News** — a full page of the stories that matter to you, picked and written up by Claude from local, state, national, world and science sources, each labelled with its area. Runners-up are listed under "Also today". Without an API key it prints plain headlines
 - **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %), beside the sudoku
 - **Sudoku** — freshly generated puzzle, configurable difficulty
 - **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered
@@ -21,7 +23,7 @@ A self-hosted morning digest that prints automatically on an Epson LX-350 dot ma
 - Epson LX-350 (or any ESC/P dot matrix printer) connected via USB
 - Raspberry Pi or any Linux machine
 - Google account (Calendar + Tasks — optional but recommended)
-- Anthropic API key (optional — enables AI news filtering and alert summarization)
+- Anthropic API key (optional — enables the AI news page and alert condensing)
 - OpenWeatherMap API key (optional — falls back to wttr.in which needs no key)
 
 ## Quick Start
@@ -72,13 +74,12 @@ weather:
   location: ""             # city or lat,lon; blank = detect from your IP
 
 news:
-  rss_feeds:
-    - url: "https://feeds.bbci.co.uk/news/rss.xml"
-      name: News
-      max_items: 5
-    - type: ourmidland       # Midland Daily News (homepage scrape)
-      name: Local
-      max_items: 5
+  interests: |             # plain English: what you want, and what you never want
+    I live in Midland, Michigan. Never include sports...
+  sources:
+    - name: Bridge Michigan
+      scope: state         # local | state | national | world | science
+      url: "https://bridgemi.com/feed/"
 
 markets:
   watchlist:
@@ -89,9 +90,7 @@ sudoku:
   difficulty: medium       # easy | medium | hard
 
 ai:
-  api_key: ""              # Anthropic key — leave blank to disable
-  filter_news: true
-  summarize_alerts: true
+  model: claude-sonnet-5-5   # the API key goes in config.local.yaml, see below
 
 agenda:
   calendar:
@@ -107,12 +106,14 @@ dot-matrix-digest/
 ├── main.py              # long-running service (scheduler + alerts + HTTP trigger)
 ├── digest.py            # one-shot morning print
 ├── config.yaml          # all settings
+├── config.local.yaml    # your private overrides, e.g. the API key (not committed)
+├── settings.py          # loads both config files
 ├── tzsetup.py           # applies schedule.timezone to the process
 ├── requirements.txt
 ├── ai/
 │   ├── client.py        # Anthropic API wrapper (no-op if no key)
-│   ├── filter.py        # AI news filtering
-│   └── summarize.py     # AI summarization for news + alerts
+│   ├── editor.py        # picks and writes the news page
+│   └── summarize.py     # condenses alerts
 ├── alerts/
 │   └── watcher.py       # background RSS keyword watcher
 ├── auth/
@@ -129,11 +130,10 @@ dot-matrix-digest/
 │   └── weather_art.py   # weather pictures (dot graphics)
 └── sources/
     ├── agenda.py        # merges calendar + tasks
-    ├── feeds.py         # raw RSS fetcher
     ├── gcal.py          # Google Calendar
     ├── gtasks.py        # Google Tasks
     ├── market.py        # stock/index/crypto prices via yfinance
-    ├── news.py          # news aggregator
+    ├── news.py          # gathers all news sources and builds the page
     ├── ourmidland.py    # Midland Daily News homepage scraper
     ├── sudoku.py        # puzzle generator
     └── weather.py       # weather fetcher
@@ -141,17 +141,21 @@ dot-matrix-digest/
 
 ## AI Features
 
-All AI features are optional. Set `ai.api_key` in `config.yaml` to an [Anthropic API key](https://console.anthropic.com) to enable:
+`config.yaml` is committed, so put your [Anthropic API key](https://platform.claude.com) in `config.local.yaml`, which is gitignored and overrides `config.yaml`:
 
-- **News filtering** — picks the most newsworthy, distinct headlines from each feed
-- **News summarization** — optional paragraph summary before headlines
-- **Alert condensing** — shortens breaking news alerts to fit cleanly on the page
+```yaml
+ai:
+  api_key: "your key"
+```
 
-Without a key everything works normally — news prints the first 5 stories from each source, alerts print as-is.
+- **News page** — one request scores every headline worth printing, using `news.interests`, and `news.weights` adds points by area to set the order; a second writes them up from the full articles. Stories printed in the last week aren't repeated unless there's something new. Reprints within 3 hours reuse the same page
+- **Alert condensing** — shortens breaking news alerts
+
+Expect roughly 20,000 input and 4,000 output tokens per digest. If the AI is off or unavailable, the page falls back to unfiltered headlines (sports and entertainment sections are still left out).
 
 ## Error Handling
 
-Sections that fail (API down, auth expired, network issue) print an inline error notice so the rest of the digest still comes through. A full error report with stack traces prints after the digest footer. The service never silently swallows failures.
+Sections that fail (API down, auth expired, network issue) print an inline error notice so the rest of the digest still comes through. A full error report with stack traces prints on its own page after the digest. The service never silently swallows failures.
 
 ## Pi Setup
 

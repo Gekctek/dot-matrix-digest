@@ -1,5 +1,6 @@
 import textwrap
 from datetime import datetime
+from printer.device import to_ascii
 from renderer import escp, weather_art
 
 
@@ -8,6 +9,16 @@ COLS = 80
 
 def divider(char: str = "-") -> bytes:
     return (char * COLS + "\n").encode()
+
+
+def pages(*contents: bytes) -> bytes:
+    """Lay out each non-empty item on its own sheet, ending at the top of a fresh one.
+
+    Everything we print goes through this, so the paper always stops on a page boundary
+    and the next job starts lined up with the perforations. Trailing newlines are dropped so
+    a full sheet can't roll over by itself and then get fed past a blank one.
+    """
+    return escp.PAGE_SETUP + b"".join(bytes(c).rstrip(b"\n") + escp.FORM_FEED for c in contents if c)
 
 
 def header(title: str, date: datetime = None) -> bytes:
@@ -40,38 +51,52 @@ def section(title: str, items: list[str]) -> bytes:
     return bytes(out)
 
 
-def _bold_prefix(wrapped: str, prefix: str) -> bytes:
-    """Encode wrapped text with the part matching `prefix` in bold.
+PAGE_LINES = 62  # 66 on an 11-inch sheet, less the 3-line bottom margin and one spare
 
-    Matches by counting non-space characters so it survives textwrap's line breaks.
+
+def news_page(news: dict) -> tuple[bytes, list[dict]]:
+    """One sheet of news. Returns the page and the stories that were printed in full.
+
+    `news` is what sources.news.build() returns. Stories print in order while they fit;
+    whatever is left over joins the runners-up in "Also today", which fills the remainder.
     """
-    target = sum(1 for ch in prefix if not ch.isspace())
-    start = len(wrapped) - len(wrapped.lstrip())  # skip the leading indent
-    seen, end = 0, start
-    while end < len(wrapped) and seen < target:
-        if not wrapped[end].isspace():
-            seen += 1
-        end += 1
-    return (wrapped[:start].encode() + escp.BOLD_ON + wrapped[start:end].encode()
-            + escp.BOLD_OFF + wrapped[end:].encode())
+    ALSO_LINES = 7   # kept free for "Also today": blank line, heading and at least 5 headlines
+    TAG = max(len(s) for s in ("LOCAL", "STATE", "NATIONAL", "SCIENCE", "WORLD")) + 2
 
+    note = textwrap.wrap(to_ascii(news.get("note", "")), COLS - 2)
+    room = PAGE_LINES - 3 - (len(note) + 1 if note else 0)
+    if news["also"]:
+        room -= ALSO_LINES
 
-def news_section(title: str, headlines: list[str], summary: str | None = None) -> bytes:
-    """Like section(), but each headline's title (before ' -- ') prints in bold."""
-    out = bytearray()
-    out += b"\n"
-    out += escp.BOLD_ON
-    out += f"[ {title.upper()} ]\n".encode()
-    out += escp.BOLD_OFF
-    out += divider()
-    if summary:
-        out += textwrap.fill(summary, width=COLS - 2, initial_indent="  ", subsequent_indent="  ").encode()
-        out += b"\n\n"
-    for item in headlines:
-        wrapped = textwrap.fill(item, width=COLS - 2, initial_indent="  ", subsequent_indent="    ")
-        out += _bold_prefix(wrapped, item.split(" -- ", 1)[0])
-        out += b"\n"
-    return bytes(out)
+    lines, printed, left_over = [], [], []
+    for story in news["stories"]:
+        block = [[(line, True)] for line in
+                 textwrap.wrap(to_ascii(f"[{story['scope']}] {story['headline']}"), COLS)]
+        body = to_ascii(f"{story['body']} ({story['source']})".strip())
+        block += [[("  " + line, False)] for line in textwrap.wrap(body, COLS - 2)]
+        if lines:
+            block.insert(0, [])
+        if len(lines) + len(block) <= room:
+            lines += block
+            printed.append(story)
+        else:
+            left_over.append(story)
+
+    if news["also"]:
+        room += ALSO_LINES
+        spare = room - len(lines) - 2
+        lines += [[], [("Also today", True)]]
+        for story in (left_over + news["also"])[:spare]:
+            headline = textwrap.shorten(to_ascii(story["headline"]), COLS - 2 - TAG, placeholder="...")
+            lines.append([(f"  {story['scope']:<{TAG}}{headline}", False)])
+
+    if note:
+        lines += [[]] + [[("  " + line, False)] for line in note]
+
+    out = bytearray(b"\n" + escp.BOLD_ON + b"[ NEWS ]\n" + escp.BOLD_OFF + divider())
+    for line in lines:
+        out += _segs(line) + b"\n"
+    return bytes(out), printed
 
 
 def _segs(parts: list[tuple[str, bool]]) -> bytes:
@@ -449,8 +474,7 @@ def error_page(errors: list[tuple[str, str]]) -> bytes:
         out += b"\n"
     out += b"\n"
     out += divider("!")
-    out += b"\n" * 4
-    return bytes(out)
+    return pages(out)
 
 
 def alert_banner(message: str) -> bytes:
@@ -463,16 +487,7 @@ def alert_banner(message: str) -> bytes:
     out += wrapped.encode()
     out += b"\n"
     out += divider("*")
-    return bytes(out)
-
-
-def footer() -> bytes:
-    out = bytearray()
-    out += b"\n"
-    out += divider("=")
-    out += b"  END OF DIGEST\n"
-    out += b"\n" * 4
-    return bytes(out)
+    return pages(out)
 
 
 def _uv_label(uv: int) -> str:

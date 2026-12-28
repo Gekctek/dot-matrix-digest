@@ -8,3 +8,7 @@ venv/
 # Google OAuth secrets -- never commit
 credentials.json
 token.json
+
+# Recently printed news (see sources/news.py)
+news_state.json
+news_state.json.tmp

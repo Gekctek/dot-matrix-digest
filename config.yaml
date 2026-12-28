@@ -31,13 +31,65 @@ weather:
   location: ""             # city name or lat,lon; blank = auto-detect from your IP
 
 news:
-  rss_feeds:
-    - url: "https://feeds.bbci.co.uk/news/rss.xml"
-      name: News
-      max_items: 5
-    - type: ourmidland     # Midland Daily News, scraped from the homepage
-      name: Local
-      max_items: 5
+  # What the AI editor goes by, in plain English. Edit it when your interests change.
+  interests: |
+    I live in Midland, Michigan. I want news that is actually important, meaning it affects
+    me, my community or my country, or is a major event anyone should know about. I am not
+    interested in things that don't really affect me.
+    Never include sports. Never include celebrity or entertainment news.
+    Local means Midland and the Great Lakes Bay Region.
+    Local crime, arrests and court cases: leave them out unless it is a really big thing.
+    Community news (events, awards, profiles, businesses): only really big events that much
+    of the area would notice.
+    Faraway wars, disasters, extreme weather and disease outbreaks: only a significant change,
+    such as the United States entering or re-entering a war, a war starting or ending, an
+    outbreak reaching the United States, or a disaster on a historic scale. I don't want
+    day-to-day updates, strikes, case counts or death tolls.
+    Science, medicine, climate and space: yes when it is important, such as a real
+    breakthrough, a record, or a finding that changes what people should do or expect. Not
+    random studies, curiosities or animal stories.
+  # Points added to each story's score (up to 20) by area. Raise one to see more of it.
+  weights:
+    local: 3
+    state: 3
+    national: 1
+    science: 1
+    world: 0
+  # scope is only a hint: the AI labels each story by where it happens.
+  sources:
+    - name: Midland Daily News
+      scope: local
+      type: ourmidland       # scraped from the homepage; the site blocks its RSS
+    - name: Bridge Michigan
+      scope: state
+      url: "https://bridgemi.com/feed/"
+    - name: Michigan Advance
+      scope: state
+      url: "https://michiganadvance.com/feed/"
+    - name: Michigan Public
+      scope: state
+      url: "https://www.michiganpublic.org/news.rss"
+    - name: NPR
+      scope: national
+      url: "https://feeds.npr.org/1001/rss.xml"
+    - name: NPR National
+      scope: national
+      url: "https://feeds.npr.org/1003/rss.xml"
+    - name: PBS NewsHour
+      scope: national
+      url: "https://www.pbs.org/newshour/feeds/rss/headlines"
+    - name: BBC
+      scope: world
+      url: "https://feeds.bbci.co.uk/news/world/rss.xml"
+    - name: BBC Science
+      scope: science
+      url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
+    - name: NPR Health
+      scope: science
+      url: "https://feeds.npr.org/1128/rss.xml"
+    - name: Science News
+      scope: science
+      url: "https://www.sciencenews.org/feed"
 
 markets:
   enabled: true
@@ -54,10 +106,8 @@ sudoku:
   difficulty: medium  # easy | medium | hard
 
 ai:
-  api_key: ""          # Anthropic API key — leave blank to disable AI features
-  model: "claude-haiku-4-5-20251001"
-  filter_news: true    # use AI to pick the most newsworthy headlines
-  summarize_news: false # prepend an AI-written summary paragraph per section
+  api_key: ""            # leave blank here: this file is public. Put the key in config.local.yaml
+  model: claude-sonnet-5-5
   summarize_alerts: true # condense breaking alerts before printing
 
 alerts:
