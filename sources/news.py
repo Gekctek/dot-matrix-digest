@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import feedparser
@@ -22,7 +23,7 @@ REUSE_HOURS = 3                  # reprints within this time reuse the page (sav
 MAX_AGE_HOURS = 48
 MAX_PER_SOURCE = 40
 MAX_ARTICLE_WORDS = 1500
-STORIES = 8                      # more than fit on the page; the layout prints what it can
+STORIES = 6                      # written in full; 5 or 6 fit, and the rest print as headlines
 ALSO = 20
 
 # Never wanted, and easy to spot from the address. The AI editor catches the rest.
@@ -70,10 +71,12 @@ _FETCHERS = {"rss": _fetch_rss, "ourmidland": ourmidland.fetch}
 def _gather(sources: list[dict]) -> tuple[list[dict], list[str]]:
     """All usable stories from all sources, plus the names of sources that failed."""
     candidates, failed, seen = [], [], set()
-    for source in sources:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fetches = [pool.submit(lambda s: _FETCHERS[s.get("type", "rss")](s, HEADERS), s) for s in sources]
+    for source, fetch in zip(sources, fetches):   # in config order, so results don't depend on timing
         name = source["name"]
         try:
-            items = _FETCHERS[source.get("type", "rss")](source, HEADERS)
+            items = fetch.result()
         except Exception as e:
             print(f"[news] {name} failed: {e}")
             failed.append(name)
@@ -140,7 +143,7 @@ def _headlines_only(candidates: list[dict], note: str) -> dict:
 def build(config: dict, ai) -> dict:
     """The news page: {"stories": [...], "also": [...], "note": str}.
 
-    Stories have scope, headline, body, source and url, best first. There are more than
+    Stories have scope, headline, body, source and url, best first. There may be more than
     fit, so the layout decides how many print; call remember() with those.
     """
     interests = config.get("interests", "").strip()
