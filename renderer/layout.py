@@ -16,22 +16,26 @@ def pages(*contents: bytes) -> bytes:
 
     Everything we print goes through this, so the paper always stops on a page boundary
     and the next job starts lined up with the perforations. Trailing newlines are dropped so
-    a full sheet can't roll over by itself and then get fed past a blank one.
+    a full sheet can't roll over by itself and then get fed past a blank one. The carriage
+    return makes the last line print like any other, not as part of the form feed.
     """
-    return escp.PAGE_SETUP + b"".join(bytes(c).rstrip(b"\n") + escp.FORM_FEED for c in contents if c)
+    return escp.PAGE_SETUP + b"".join(
+        bytes(c).rstrip(b"\n") + escp.CR + escp.FORM_FEED for c in contents if c)
 
 
 def header(title: str, date: datetime = None) -> bytes:
     date = date or datetime.now()
     date_str = date.strftime("%A, %B %d, %Y  %H:%M")
-    out = bytearray()
+    # The blank line takes up any slack in the paper, which can otherwise swallow part of
+    # the first line feed and print the date over the title.
+    out = bytearray(b"\n")
     out += escp.BOLD_ON
     out += escp.DOUBLE_WIDTH_ON
     out += title.center(COLS // 2).encode()
     out += b"\n"
     out += escp.DOUBLE_WIDTH_OFF
     out += escp.BOLD_OFF
-    out += date_str.center(COLS).encode()
+    out += _centered(date_str, COLS)
     out += b"\n"
     out += divider("=")
     return bytes(out)
@@ -87,7 +91,8 @@ def news_page(news: dict) -> tuple[bytes, list[dict]]:
         spare = room - len(lines) - 2
         lines += [[], [("Also today", True)]]
         for story in (left_over + news["also"])[:spare]:
-            headline = textwrap.shorten(to_ascii(story["headline"]), COLS - 2 - TAG, placeholder="...")
+            # The AI has already shortened these (editor.HEADLINE_CHARS); this is a safety net.
+            headline = textwrap.shorten(to_ascii(story["headline"]), COLS - 2 - TAG, placeholder="")
             lines.append([(f"  {story['scope']:<{TAG}}{headline}", False)])
 
     if note:
@@ -115,12 +120,16 @@ def _segs(parts: list[tuple[str, bool]]) -> bytes:
     return bytes(out)
 
 
-def _field(label: str, value, width: int = 0) -> list[tuple[str, bool]]:
-    """A bold 'Label:' then its value, padded to `width` visible chars if given."""
-    value_text = f" {value}"
-    if width:
-        value_text = value_text.ljust(width - len(label) - 1)
-    return [(f"{label}:", True), (value_text, False)]
+def _centered(text: str, width: int, bold: bool = False) -> bytes:
+    """Text centred in `width` characters, to the half character.
+
+    Odd leftovers can't be split with spaces, so a blank half-character graphic goes on
+    each side. Pictures are centred to the dot, and this keeps their labels in line.
+    """
+    left = width - len(text)
+    half = escp.bit_image(bytes(escp.GRAPHICS_DPI_X // 20)) if left % 2 else b""
+    pad = b" " * (left // 2)
+    return pad + half + _segs([(text, bold)]) + half + pad
 
 
 HALF = 37  # half-page column width: 2 + 37 + 4 + 37 = 80
@@ -150,10 +159,13 @@ def _graphic_dots(text_lines: int) -> tuple[int, int]:
 def _bands(bitmap: list[list[bool]], col_chars: int) -> list[tuple[bytes, bytes]]:
     """Split a bitmap into ESC/P (8-row, 4-row) bands, one pair per text line.
 
-    Each band is centred in, and exactly fills, a column `col_chars` characters wide
-    (10 cpi), so whatever follows it on the line stays aligned.
+    Each band exactly fills a column `col_chars` characters wide (10 cpi), so whatever
+    follows it on the line stays aligned. The inked part is what gets centred, not the
+    canvas, so a lopsided drawing still sits in the middle of the column.
     """
     total = col_chars * escp.GRAPHICS_DPI_X // 10
+    inked = [c for c in range(len(bitmap[0])) if any(row[c] for row in bitmap)] or [0]
+    bitmap = [row[inked[0]:inked[-1] + 1] for row in bitmap]
     width = len(bitmap[0])
     pad = (total - width) // 2
 
@@ -187,8 +199,8 @@ def _sun_range(sunrise: str, sunset: str) -> list[str]:
 def weather_section(data: dict) -> bytes:
     """Five columns: condition, wind, sun, moon, labelled readings.
 
-    A column is a list of lines; each line is either a (text, bold) pair or an
-    (upper, lower) pair of graphics bands from _bands().
+    A column is a list of lines; each line is either text or an (upper, lower) pair of
+    graphics bands from _bands(). All the text is bold so it is as dark as the pictures.
     """
     if "error" in data:
         return section("Weather", [f"Unavailable: {data['error']}"])
@@ -199,19 +211,13 @@ def weather_section(data: dict) -> bytes:
     # picture and a line of text (the sun has a shorter picture and two lines under it).
     PICTURE_LINES, SUN_LINES = 5, 4
 
-    blank = ("", False)
-
-    def text(value, width, bold=False):
-        return (str(value).center(width), bold)
-
     # Condition name (wrapped if long), picture, low-high temperature.
     picture_w, picture_h = _graphic_dots(PICTURE_LINES)
-    condition = [text(d, ICON, True)
-                 for d in textwrap.wrap(data.get("description", "").strip(), ICON) or [""]]
+    condition = textwrap.wrap(data.get("description", "").strip(), ICON) or [""]
     condition += _bands(weather_art.condition_bitmap(
         data.get("condition_key", "cloudy"), picture_h, picture_w / weather_art.CANVAS_H), ICON)
     if data.get("temp_low") is not None and data.get("temp_high") is not None:
-        condition.append(text(_temp_range(data["temp_low"], data["temp_high"]), ICON, True))
+        condition.append(_temp_range(data["temp_low"], data["temp_high"]))
 
     # Direction the wind comes from, compass arrow pointing to it, speed. Below 2 km/h
     # (Beaufort 0) there is no meaningful direction, so show still lines instead.
@@ -222,15 +228,18 @@ def weather_section(data: dict) -> bytes:
         wind_dir, arrow = "Calm", weather_art.calm_bitmap(picture_w, picture_h)
     elif arrow is None:
         wind_dir, arrow = "Variable", weather_art.compass_bitmap(picture_w, picture_h)
-    wind = [text(wind_dir, WIND, True)]
+    wind = [wind_dir]
     wind += _bands(arrow, WIND)
-    wind.append(text(f"{speed if speed is not None else '?'} km/h", WIND))
+    wind.append(f"{speed if speed is not None else '?'} km/h")
 
     # UV, sun, sunrise-sunset, day length.
     uv = data.get("uv_index")
-    sun = [text(f"UV {uv} {_uv_label(uv)}" if uv is not None else "", SUN, True)]
-    sun += _bands(weather_art.sun_bitmap(*_graphic_dots(SUN_LINES)), SUN)
-    sun += [text(line, SUN) for line in _sun_range(data.get("sunrise", "?"), data.get("sunset", "?"))]
+    sun = [f"UV {uv} {_uv_label(uv)}" if uv is not None else ""]
+    sun_w, sun_h = _graphic_dots(SUN_LINES)
+    margin = 2  # dots above and below, so the rays don't touch the text
+    empty = [[False] * sun_w] * margin
+    sun += _bands(empty + weather_art.sun_bitmap(sun_w, sun_h - 2 * margin) + empty, SUN)
+    sun += _sun_range(data.get("sunrise", "?"), data.get("sunset", "?"))
 
     # Labelled readings, one every other line.
     readings = [("Humidity", f"{data.get('humidity', '?')}%")]
@@ -241,12 +250,12 @@ def weather_section(data: dict) -> bytes:
 
     details = []
     for reading in readings:
-        details += [_field(*reading, width=DATA), blank]
+        details += [": ".join(reading), ""]
     details.pop()
 
     # Phase name split around the moon: "Waning" above, "Gibbous" below.
     above, _, below = data.get("moon", "").partition(" ")
-    moon = [text(above, MOON, True)]
+    moon = [above]
     if data.get("moon_fraction") is not None:
         margin = 5  # dots above and below, so the disc is no bigger than its neighbours
         disc_h = picture_h - 2 * margin
@@ -254,8 +263,8 @@ def weather_section(data: dict) -> bytes:
         empty = [[False] * disc_w] * margin
         moon += _bands(empty + weather_art.moon_bitmap(data["moon_fraction"], disc_w, disc_h) + empty, MOON)
     else:
-        moon += [blank] * PICTURE_LINES
-    moon.append(text(below, MOON, True))
+        moon += [""] * PICTURE_LINES
+    moon.append(below)
 
     columns = [(2, condition, ICON), (1, wind, WIND), (1, sun, SUN), (1, moon, MOON),
                (4, details, DATA)]
@@ -272,7 +281,7 @@ def weather_section(data: dict) -> bytes:
     out += escp.UNIDIRECTIONAL_ON
     height = max(len(lines) for _, lines, _ in columns)
     # Centre anything shorter, e.g. when a long condition name wraps.
-    columns = [(gap, [blank] * ((height - len(lines)) // 2) + lines, width)
+    columns = [(gap, [""] * ((height - len(lines)) // 2) + lines, width)
                for gap, lines, width in columns]
     for i in range(height):
         upper, lower = bytearray(), bytearray()
@@ -280,15 +289,16 @@ def weather_section(data: dict) -> bytes:
         for gap, lines, width in columns:
             upper += b" " * gap
             lower += b" " * gap
-            cell = lines[i] if i < len(lines) else blank
-            if isinstance(cell, tuple) and isinstance(cell[0], bytes):
+            cell = lines[i] if i < len(lines) else ""
+            if isinstance(cell, tuple):
                 has_graphics = True
                 upper += cell[0]
                 lower += cell[1]
                 continue
-            parts = cell if isinstance(cell, list) else [cell]
-            used = sum(len(t) for t, _ in parts)
-            upper += _segs(parts) + b" " * (width - used)
+            if width == DATA:   # the readings line up on the left
+                upper += _segs([(cell.ljust(width), True)])
+            else:
+                upper += _centered(cell, width, bold=True)
             lower += b" " * width
         if has_graphics:
             out += upper + escp.micro_feed(24) + lower + escp.micro_feed(12)
@@ -412,21 +422,22 @@ def sudoku_large(puzzle: list[list[int]], difficulty: str = "medium", indent: in
 
 def _market_lines(data: dict) -> list[list[tuple[str, bool]]]:
     """Markets as half-page (HALF wide) lines, double-spaced to sit beside the sudoku."""
-    PRICE_END = 21  # name + dot leaders + right-aligned price; then two 8-wide % columns
+    PRICE_END = 16  # name and right-aligned price; then three 7-wide % columns
 
     def pct(v):
-        return f"{v:+.2f}%" if v is not None else "n/a"
+        if v is None:
+            return f"{'n/a':>7}"
+        return f"{v:>+7.2f}" if abs(v) < 99.995 else f"{v:>+7.0f}"
 
     def fmt_row(row):
-        # Dot leaders run from the name to a right-aligned price so the eye follows the row.
-        # Cents are dropped from 1,000 up to leave room for them.
+        # Cents are dropped from 1,000 up so the columns fit.
         price = f"{row['close']:,.0f}" if row["close"] >= 1000 else f"{row['close']:,.2f}"
-        name = row["name"][:PRICE_END - len(price) - 3]
-        leader = " " + "." * (PRICE_END - len(name) - len(price) - 2) + " "
-        return [(f"{name}{leader}{price}{pct(row['pct']):>8}{pct(row['week_pct']):>8}", False)]
+        name = row["name"][:PRICE_END - len(price) - 1]
+        return [(name, True), (f"{price:>{PRICE_END - len(name)}}"
+                               f"{pct(row['pct'])}{pct(row['week_pct'])}{pct(row['month_pct'])}", False)]
 
     lines = [[("[ MARKETS ]", True)], [("-" * HALF, False)],
-             [(f"{'Price':>{PRICE_END}}{'Day':>8}{'Week':>8}", False)]]
+             [(f"{'Price':>{PRICE_END}}{'Day%':>7}{'Week%':>7}{'Month%':>7}", True)]]
     rows = data.get("indices", []) + data.get("watchlist", [])
     for row in rows:
         lines += [fmt_row(row), []]

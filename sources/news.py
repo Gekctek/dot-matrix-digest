@@ -182,9 +182,12 @@ def build(config: dict, ai) -> dict:
         return _headlines_only(candidates, f"{note} AI editor unavailable, so these are unfiltered "
                                            f"headlines ({type(e).__name__}).".strip())
 
+    also = [{**s, "headline": s["title"]} for s in also]
+    editor.shorten(ai, stories + also)   # unprinted stories join the one-line headlines
+
     content = {
         "stories": [{k: s[k] for k in ("scope", "headline", "body", "source", "url")} for s in stories],
-        "also": [{"scope": s["scope"], "headline": s["title"], "url": s["url"]} for s in also],
+        "also": [{"scope": s["scope"], "headline": s["headline"], "url": s["url"]} for s in also],
         "note": note,
     }
     state["page"] = {"built": time.time(), "settings": config, "model": ai.model, "content": content}

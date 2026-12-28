@@ -13,7 +13,7 @@ Two 11" sheets: weather, agenda, markets and sudoku on the first, news on the se
 - **Weather** — condition, low-high, wind direction and speed, UV, sunrise-sunset with day length, moon phase, humidity, precipitation chance, pressure and visibility. Metric, with pictures printed as dot graphics
 - **Today** — Google Calendar events (left) and Google Tasks due today or overdue (right)
 - **News** — a full page of the stories that matter to you, picked and written up by Claude from local, state, national, world and science sources, each labelled with its area. Runners-up are listed under "Also today". Without an API key it prints plain headlines
-- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %), beside the sudoku
+- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %, month %), beside the sudoku
 - **Sudoku** — freshly generated puzzle, configurable difficulty
 - **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered
 

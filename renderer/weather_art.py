@@ -39,9 +39,8 @@ _COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
 
 
 def _bitmap(width: int, height: int, inside) -> list[list[bool]]:
-    """Sample inside(x, y) over -1..1 (x right, y down). Solid areas use every other
-    column, which still prints solid but is easier on the ribbon and print head."""
-    return [[c % 2 == 0 and inside((c + 0.5) / width * 2 - 1, (r + 0.5) / height * 2 - 1)
+    """Sample inside(x, y) over -1..1 (x right, y down)."""
+    return [[inside((c + 0.5) / width * 2 - 1, (r + 0.5) / height * 2 - 1)
              for c in range(width)] for r in range(height)]
 
 
@@ -70,8 +69,7 @@ def calm_bitmap(width: int, height: int) -> list[list[bool]]:
         return any(abs(y - line) <= 0.045 and abs(x) <= half
                    for line, half in ((-0.33, 0.55), (0, 0.85), (0.33, 0.55)))
 
-    return [[inside((c + 0.5) / width * 2 - 1, (r + 0.5) / height * 2 - 1)
-             for c in range(width)] for r in range(height)]
+    return _bitmap(width, height, inside)
 
 
 def compass_bitmap(width: int, height: int) -> list[list[bool]]:
