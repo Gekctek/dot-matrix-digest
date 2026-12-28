@@ -30,6 +30,21 @@ def bit_image(columns: bytes, mode: int = 1) -> bytes:
     return b"\x1b*" + bytes([mode, n % 256, n // 256]) + columns
 
 
+def height(data: bytes) -> int:
+    """How many text lines the paper advances while printing `data`, rounded up."""
+    feed = i = 0
+    while i < len(data):
+        if data[i:i + 2] == b"\x1b*":     # skip the picture's bytes, which can look like anything
+            i += 5 + data[i + 3] + 256 * data[i + 4]
+        elif data[i:i + 2] == b"\x1bJ":
+            feed += data[i + 2]
+            i += 3
+        else:
+            feed += 36 if data[i] == 0x0A else 0
+            i += 1
+    return -(-feed // 36)
+
+
 def micro_feed(n216: int) -> bytes:
     """Carriage return, then advance the paper n/216 inch without a full line feed."""
     return CR + b"\x1bJ" + bytes([n216])

@@ -94,15 +94,29 @@ def compass_bitmap(width: int, height: int) -> list[list[bool]]:
              for c in range(width)] for r in range(height)]
 
 
-def sun_bitmap(width: int, height: int) -> list[list[bool]]:
-    """Outlined sun with eight rays."""
+def sun_path_bitmap(width: int, height: int) -> list[list[bool]]:
+    """Daylight: a tiny solid sun at the top of its dotted path over the horizon.
+
+    Deliberately unlike the "sunny" picture, so it doesn't read as a forecast.
+    """
+    W, H = 90, 44            # drawing units, 1 unit = 1/72"; x is centred, y runs down
+    SUN_Y, HORIZON = 12, 39
+    RX, RY = 34, 26          # radii of the path, centred just above the horizon line
+    dots = [(RX * math.cos(math.radians(a)), HORIZON - 1 - RY * math.sin(math.radians(a)))
+            for a in range(0, 181, 9)]
+
     def inside(x, y):
-        d = math.hypot(x, y)
-        if 0.44 <= d <= 0.54:
+        x, y = x * W / 2, (y + 1) * H / 2
+        if abs(y - HORIZON) <= 1:
+            return abs(x) <= 44
+        d = math.hypot(x, y - SUN_Y)
+        if d <= 5:
             return True
         # Distance from the nearest of the eight ray axes.
-        off = (math.atan2(y, x) + math.pi / 8) % (math.pi / 4) - math.pi / 8
-        return 0.68 <= d <= 0.98 and abs(d * math.sin(off)) <= 0.05
+        off = (math.atan2(y - SUN_Y, x) + math.pi / 8) % (math.pi / 4) - math.pi / 8
+        if 7 <= d <= 11 and abs(d * math.sin(off)) <= 0.8:
+            return True
+        return abs(x) > 14 and y < HORIZON and any(math.hypot(x - i, y - j) <= 1.1 for i, j in dots)
 
     return _bitmap(width, height, inside)
 

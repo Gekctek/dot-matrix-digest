@@ -33,9 +33,10 @@ Two 11" sheets: page 1 is the header, Weather, Today and Markets + Sudoku; page 
 - **Everything printed goes through `layout.pages()`**, including alerts and error pages. It sets the page length and ends with a form feed, so the paper always stops at the top of a sheet. Never end a job with loose line feeds: the next job takes wherever the paper stopped as its page top.
 - Content longer than a sheet runs on to another one, skipping the last 3 lines at the perforation (`escp.PAGE_SETUP`).
 
-- **Weather** has five columns: condition, wind, sun, moon, labelled readings. Each is 7 text lines tall (text, picture, text) so tops and bottoms line up. Column widths are at the top of `weather_section` and must total 80.
+- **Weather** has five columns: condition, wind, sun, moon, readings in words. Each is 7 text lines tall (text, picture, text) so tops and bottoms line up. Column widths are at the top of `weather_section` and must total 80.
 - **The wind arrow points toward the compass direction on its label** (N is up), i.e. where the wind comes from. Under 2 km/h it shows "Calm" with still lines; with no known direction, "Variable" with an empty compass.
-- **Today** and **Markets + Sudoku** use `_two_columns` (two 37-character halves). Markets and sudoku share one section, but a markets failure still prints the sudoku.
+- **Page 1 is assembled by `layout.front_page`**: header and weather at the top, Markets + Sudoku pinned to the foot, and Today in between, cut to the lines available with a "+N more" note.
+- **Today** uses `_two_columns` (two 37-character halves). **Markets + Sudoku** uses `_side_by_side`: the grid is a bitmap from `renderer/sudoku_art.py`, struck twice so its lines are solid, with the market lines sharing passes with it. Markets and sudoku share one section, but a markets failure still prints the sudoku.
 - **`sudoku_section` and `sudoku_large`** are standalone puzzles that the digest itself doesn't use.
 - **`docs/preview.png`** is a sample render for the README; replace it when the layout changes noticeably. Use made-up calendar and task entries, never real ones.
 

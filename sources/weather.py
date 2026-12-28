@@ -1,3 +1,5 @@
+import math
+
 import requests
 from datetime import datetime, timezone
 
@@ -48,6 +50,23 @@ def _condition_key(description: str, icon_code: str = "") -> str:
     return "cloudy"
 
 
+def _dew_point(temp: float, humidity: float) -> float:
+    """Dew point in C from temperature and relative humidity (Magnus formula)."""
+    g = math.log(max(humidity, 1) / 100) + 17.625 * temp / (243.04 + temp)
+    return 243.04 * g / (17.625 - g)
+
+
+def _precip_peak(hours: list[dict], snow_cm: float) -> dict:
+    """The likeliest rain or snow in these 3-hour forecast slots: type, chance, time, amount."""
+    chance, kind, hour = max(
+        ((int(h.get(key, 0)), kind, h) for h in hours
+         for key, kind in (("chanceofsnow", "Snow"), ("chanceofrain", "Rain"))),
+        key=lambda c: c[0])
+    amount = snow_cm if kind == "Snow" else sum(float(h.get("precipMM", 0)) for h in hours)
+    return {"type": kind, "chance": chance, "time": f"{int(hour['time']) // 100:02d}:00",
+            "amount": round(amount), "unit": "cm" if kind == "Snow" else "mm"}
+
+
 def fetch_openweathermap(location: str, api_key: str) -> dict:
     url = "https://api.openweathermap.org/data/2.5/weather"
     resp = requests.get(url, params={"q": location, "appid": api_key, "units": "metric"}, timeout=10)
@@ -66,13 +85,14 @@ def fetch_openweathermap(location: str, api_key: str) -> dict:
         "description":   desc,
         "temp_high":     round(d["main"]["temp_max"]),
         "temp_low":      round(d["main"]["temp_min"]),
-        "humidity":      d["main"]["humidity"],
+        "feels_low":     round(d["main"]["feels_like"]),
+        "feels_high":    round(d["main"]["feels_like"]),
+        "dew_point":     _dew_point(d["main"]["temp"], d["main"]["humidity"]),
         "wind_speed":    round(d["wind"]["speed"] * 3.6),  # m/s to km/h
         "wind_dir":      _wind_dir(d["wind"].get("deg", 0)),
-        "visibility":    round(d.get("visibility", 0) / 1000),
-        "pressure":      d["main"]["pressure"],
+        "visibility":    round(d["visibility"] / 1000) if "visibility" in d else None,
         "uv_index":      None,  # requires separate OWM call
-        "precip_chance": None,  # requires OWM forecast API
+        # Rain/snow chance and the pressure trend would need OWM's forecast API.
         "sunrise":       sunrise,
         "sunset":        sunset,
         "moon":          moon,
@@ -91,23 +111,28 @@ def fetch_wttr(location: str) -> dict:
     desc = cur["weatherDesc"][0]["value"]
     moon = d["weather"][0].get("astronomy", [{}])[0]
     hourly = today.get("hourly", [])
-    precip = max(
-        (max(int(h.get("chanceofrain", 0)), int(h.get("chanceofsnow", 0))) for h in hourly),
-        default=None,
-    )
+    feels = [int(h["FeelsLikeC"]) for h in hourly] or [int(cur["FeelsLikeC"])]
+
+    # Forecast slots are 3 hours long and named by their start: "0", "300" ... "2100".
+    slot = datetime.now().hour // 3
+    ahead = hourly[slot:]
+    daytime = [float(h["DewPointC"]) for h in hourly[3:7]]   # 09:00 to 18:00
+    later = [h for day in d["weather"] for h in day.get("hourly", [])][slot:slot + 9]   # 24 hours
 
     return {
         "condition_key": _condition_key(desc),
         "description":   desc,
         "temp_high":     int(today["maxtempC"]),
         "temp_low":      int(today["mintempC"]),
-        "humidity":      int(cur["humidity"]),
+        "feels_low":     min(feels),
+        "feels_high":    max(feels),
+        "dew_point":     max(daytime) if daytime else _dew_point(int(cur["temp_C"]), int(cur["humidity"])),
         "wind_speed":    int(cur["windspeedKmph"]),
         "wind_dir":      cur["winddir16Point"],
-        "visibility":    int(cur["visibility"]),
-        "pressure":      int(cur["pressure"]),
+        "visibility":    min([int(cur["visibility"])] + [int(h["visibility"]) for h in ahead]),
+        "pressure_change": int(later[-1]["pressure"]) - int(later[0]["pressure"]) if len(later) == 9 else None,
         "uv_index":      int(cur.get("uvIndex", 0)),
-        "precip_chance": precip,
+        "precip":        _precip_peak(ahead, float(today.get("totalSnow_cm", 0))) if ahead else None,
         "sunrise":       _to_24h(moon.get("sunrise", "")),
         "sunset":        _to_24h(moon.get("sunset", "")),
         "moon":          _moon_phase(datetime.now()),

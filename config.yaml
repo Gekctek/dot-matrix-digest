@@ -18,6 +18,8 @@ agenda:
     token_file: token.json
     calendars:
       - primary
+      - en.usa#holiday@group.v.calendar.google.com   # US holidays and observances
+    upcoming_days: 3       # also list events this many days ahead, under "Coming up"
   tasks:
     enabled: true
     credentials_file: credentials.json
@@ -28,7 +30,7 @@ agenda:
 weather:
   provider: wttr.in        # wttr.in (no key needed) | openweathermap (needs api_key)
   api_key: ""
-  location: ""             # city name or lat,lon; blank = auto-detect from your IP
+  location: "Midland,Michigan"   # city name or lat,lon; blank = auto-detect from your IP
 
 news:
   # What the AI editor goes by, in plain English. Edit it when your interests change.

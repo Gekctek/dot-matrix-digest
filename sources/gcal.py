@@ -1,10 +1,13 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from googleapiclient.discovery import build
 from auth.google import get_credentials
 
 
 def fetch(config: dict) -> list[dict]:
-    """Return today's calendar events as a list of dicts."""
+    """Today's events and those in the next `upcoming_days` days, as a list of dicts.
+
+    Each has a "date"; anything after today is advance notice.
+    """
     creds_file = config.get("credentials_file", "credentials.json")
     token_file  = config.get("token_file", "token.json")
     creds = get_credentials(creds_file, token_file)
@@ -13,7 +16,7 @@ def fetch(config: dict) -> list[dict]:
     # Local midnight to midnight (system timezone), not UTC -- otherwise US evenings get cut off.
     now = datetime.now().astimezone()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    end   = start + timedelta(days=1)
+    end   = start + timedelta(days=1 + config.get("upcoming_days", 3))
 
     calendars = config.get("calendars", ["primary"])
     events = []
@@ -28,16 +31,24 @@ def fetch(config: dict) -> list[dict]:
         ).execute()
 
         for e in result.get("items", []):
-            start_raw = e["start"].get("dateTime") or e["start"].get("date")
-            is_allday  = "date" in e["start"] and "dateTime" not in e["start"]
-            dt = None
-            if not is_allday:
-                dt = datetime.fromisoformat(start_raw).astimezone()
+            is_allday = "dateTime" not in e["start"]
+            if is_allday:
+                time = None
+                day = date.fromisoformat(e["start"]["date"])
+                # All-day events are matched in the calendar's own timezone, so the API can
+                # return ones that ended yesterday or start after our last day.
+                if date.fromisoformat(e["end"]["date"]) <= start.date() or day >= end.date():
+                    continue
+            else:
+                time = datetime.fromisoformat(e["start"]["dateTime"]).astimezone()
+                day = time.date()
 
             events.append({
                 "type":    "event",
-                "title":   e.get("summary", "(no title)"),
-                "time":    dt,
+                # Google's name for the weekday off when a holiday falls on a weekend.
+                "title":   e.get("summary", "(no title)").replace("(substitute)", "(observed)"),
+                "date":    max(day, start.date()),   # already under way counts as today
+                "time":    time,
                 "allday":  is_allday,
                 "location": e.get("location", ""),
             })

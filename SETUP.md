@@ -126,6 +126,8 @@ Minimum required settings to update:
 | `news.weights` | local/state 3, national/science 1, world 0 | Points added to a story's score (up to 20) by area |
 | `news.sources` | see config | RSS feeds, or `type: ourmidland` for the Midland Daily News |
 | `markets.watchlist` | see config | Add/remove tickers |
+| `agenda.calendar.calendars` | `primary` + US holidays | Google calendar IDs to read |
+| `agenda.calendar.upcoming_days` | `3` | How far ahead "Coming up" looks |
 | `ai.api_key` | `sk-ant-...` | Optional. Put it in `config.local.yaml`, never in `config.yaml` (that file is public) |
 
 Create `~/dot-matrix-digest/config.local.yaml` for the API key, readable only by you:

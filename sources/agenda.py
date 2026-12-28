@@ -17,15 +17,14 @@ def fetch(config: dict) -> list[dict]:
         except Exception as e:
             items.append({"type": "error", "source": "tasks", "title": f"Tasks unavailable: {e}"})
 
-    # sort: timed events first (by time), then all-day events, then tasks
+    # sort: events by date (all-day ones first, then by time), then tasks, overdue first
     def sort_key(item):
         if item["type"] == "event":
-            if item.get("allday"):
-                return (1, "")
-            return (0, item["time"].strftime("%H:%M") if item.get("time") else "")
+            time = item["time"].strftime("%H:%M") if item.get("time") else ""
+            return (0, f"{item['date']} {time}")
         if item["type"] == "task":
             if item.get("overdue"):
-                return (0, "00:00")  # surface overdue tasks at top
+                return (1, "")  # surface overdue tasks at top
             return (2, item.get("title", ""))
         return (3, "")
 

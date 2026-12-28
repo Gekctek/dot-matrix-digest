@@ -38,9 +38,6 @@ def run(config_path: str = "config.yaml"):
 
     section_safe("Weather", lambda: layout.weather_section(weather.fetch(config.get("weather", {}))))
 
-    if config.get("agenda", {}).get("enabled", True):
-        section_safe("Today", lambda: layout.agenda_section(agenda.fetch(config.get("agenda", {}))))
-
     def build_markets_sudoku():
         markets = puzzle = None
         difficulty = config.get("sudoku", {}).get("difficulty", "medium")
@@ -56,11 +53,21 @@ def run(config_path: str = "config.yaml"):
             puzzle, _ = sudoku.generate(difficulty)
         return layout.markets_sudoku_section(markets, puzzle, difficulty)
 
+    top, out = out, bytearray()
     section_safe("Markets / Sudoku", build_markets_sudoku)
+    bottom, out = out, bytearray()
+
+    # Markets and sudoku sit at the foot of the page; the agenda gets whatever is between.
+    def build_agenda(lines):
+        nonlocal out
+        if config.get("agenda", {}).get("enabled", True):
+            section_safe("Today", lambda: layout.agenda_section(agenda.fetch(config.get("agenda", {})), lines))
+        middle, out = bytes(out), bytearray()
+        return middle
+
+    front_page = layout.front_page(bytes(top), bytes(bottom), build_agenda)
 
     # Page 2: news only.
-    front_page, out = out, bytearray()
-
     printed_stories = []
 
     def build_news():

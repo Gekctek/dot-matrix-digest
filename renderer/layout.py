@@ -1,7 +1,7 @@
 import textwrap
 from datetime import datetime
 from printer.device import to_ascii
-from renderer import escp, weather_art
+from renderer import escp, sudoku_art, weather_art
 
 
 COLS = 80
@@ -53,6 +53,16 @@ def section(title: str, items: list[str]) -> bytes:
         out += wrapped.encode()
         out += b"\n"
     return bytes(out)
+
+
+def front_page(top: bytes, bottom: bytes, build_middle) -> bytes:
+    """Page 1: `top`, then `bottom` pinned to the foot of the sheet, and the rest between.
+
+    build_middle(lines) gets the number of lines left over and must not use more.
+    """
+    room = PAGE_LINES - escp.height(top) - escp.height(bottom)
+    middle = build_middle(room)
+    return top + middle + b"\n" * (room - escp.height(middle)) + bottom
 
 
 PAGE_LINES = 62  # 66 on an 11-inch sheet, less the 3-line bottom margin and one spare
@@ -196,8 +206,52 @@ def _sun_range(sunrise: str, sunset: str) -> list[str]:
     return [text, f"({minutes // 60}h {minutes % 60:02d}m)"]
 
 
+def _wind_word(kmh: int) -> str:
+    """Plain word for a wind speed, following the Beaufort scale."""
+    for limit, word in ((20, "Light"), (39, "Breezy"), (62, "Strong"), (89, "Gale")):
+        if kmh < limit:
+            return word
+    return "Storm"
+
+
+def _air_word(dew_point: float) -> str:
+    """How the air feels. Dew point tells this; relative humidity mostly tracks temperature."""
+    for limit, word in ((10, "Dry"), (16, "Comfortable"), (21, "Humid")):
+        if dew_point < limit:
+            return word
+    return "Muggy"
+
+
+def _weather_readings(data: dict) -> list[str]:
+    """Up to four short lines (19 characters at most) that say what the weather means."""
+    lines = []
+    if data.get("feels_low") is not None:
+        low, high = data["feels_low"], data["feels_high"]
+        lines.append("Feels: " + (f"{low}C" if low == high else _temp_range(low, high)))
+
+    precip = data.get("precip")
+    if precip:
+        if precip["chance"] < 20:
+            lines.append("Precip: None likely")
+        elif precip["amount"] >= 1:
+            lines.append(f"{precip['type']}: {precip['chance']}%, {precip['amount']} {precip['unit']}")
+        else:
+            lines.append(f"{precip['type']}: {precip['chance']}% at {precip['time']}")
+
+    if data.get("dew_point") is not None:
+        lines.append(f"Air: {_air_word(data['dew_point'])}")
+
+    # Visibility only matters when it's poor, and then it matters more than pressure.
+    if data.get("visibility") is not None and data["visibility"] < 5:
+        lines.append(f"Visibility: {data['visibility']} km")
+    elif data.get("pressure_change") is not None:
+        change = data["pressure_change"]   # hPa over the next 24 hours
+        lines.append("Pressure: " + ("Rising" if change >= 3 else "Falling" if change <= -3 else "Steady"))
+    return lines
+
+
 def weather_section(data: dict) -> bytes:
-    """Five columns: condition, wind, sun, moon, labelled readings.
+    """Five columns: condition, wind, sun, moon, readings in words.
 
     A column is a list of lines; each line is either text or an (upper, lower) pair of
     graphics bands from _bands(). All the text is bold so it is as dark as the pictures.
@@ -205,8 +259,8 @@ def weather_section(data: dict) -> bytes:
     if "error" in data:
         return section("Weather", [f"Unavailable: {data['error']}"])
 
-    # 2 + ICON 16 + 1 + WIND 10 + 1 + SUN 15 + 1 + MOON 12 + 4 + DATA 18 = 80
-    ICON, WIND, SUN, MOON, DATA = 16, 10, 15, 12, 18
+    # 2 + ICON 16 + 1 + WIND 10 + 1 + SUN 15 + 1 + MOON 11 + 4 + DATA 19 = 80
+    ICON, WIND, SUN, MOON, DATA = 16, 10, 15, 11, 19
     # Every column is 7 lines tall so their tops and bottoms line up: a line of text, a
     # picture and a line of text (the sun has a shorter picture and two lines under it).
     PICTURE_LINES, SUN_LINES = 5, 4
@@ -228,30 +282,27 @@ def weather_section(data: dict) -> bytes:
         wind_dir, arrow = "Calm", weather_art.calm_bitmap(picture_w, picture_h)
     elif arrow is None:
         wind_dir, arrow = "Variable", weather_art.compass_bitmap(picture_w, picture_h)
+    elif speed is not None:
+        wind_dir = f"{wind_dir} {_wind_word(speed)}"
     wind = [wind_dir]
     wind += _bands(arrow, WIND)
     wind.append(f"{speed if speed is not None else '?'} km/h")
 
-    # UV, sun, sunrise-sunset, day length.
+    # UV, sun path, sunrise-sunset, day length.
     uv = data.get("uv_index")
     sun = [f"UV {uv} {_uv_label(uv)}" if uv is not None else ""]
-    sun_w, sun_h = _graphic_dots(SUN_LINES)
-    margin = 2  # dots above and below, so the rays don't touch the text
+    sun_h = _graphic_dots(SUN_LINES)[1]
+    sun_w = 150  # 1.25 inches
+    margin = 2  # dots above and below, so it doesn't touch the text
     empty = [[False] * sun_w] * margin
-    sun += _bands(empty + weather_art.sun_bitmap(sun_w, sun_h - 2 * margin) + empty, SUN)
+    sun += _bands(empty + weather_art.sun_path_bitmap(sun_w, sun_h - 2 * margin) + empty, SUN)
     sun += _sun_range(data.get("sunrise", "?"), data.get("sunset", "?"))
 
-    # Labelled readings, one every other line.
-    readings = [("Humidity", f"{data.get('humidity', '?')}%")]
-    if data.get("precip_chance") is not None:
-        readings.append(("Precip", f"{data['precip_chance']}%"))
-    readings += [("Pressure", f"{data.get('pressure', '?')} hPa"),
-                 ("Visibility", f"{data.get('visibility', '?')} km")]
-
+    # Readings, one every other line.
     details = []
-    for reading in readings:
-        details += [": ".join(reading), ""]
-    details.pop()
+    for reading in _weather_readings(data):
+        details += [reading, ""]
+    details = details[:-1]
 
     # Phase name split around the moon: "Waning" above, "Gibbous" below.
     above, _, below = data.get("moon", "").partition(" ")
@@ -270,11 +321,7 @@ def weather_section(data: dict) -> bytes:
                (4, details, DATA)]
 
     out = bytearray()
-    out += b"\n"
-    out += escp.BOLD_ON
-    out += b"[ WEATHER ]\n"
-    out += escp.BOLD_OFF
-    out += divider()
+    out += b"\n"   # no title or rule: it sits right under the page header's
 
     # Every line advances exactly 36/216" (one text line). Lines with graphics print in
     # two passes: text + top 8 dot rows, then the bottom 4 dot rows.
@@ -309,77 +356,108 @@ def weather_section(data: dict) -> bytes:
     return bytes(out)
 
 
-def agenda_section(items: list[dict]) -> bytes:
-    """Calendar events (left) and tasks (right) side by side."""
+def _fit(blocks: list[list], room: int) -> list:
+    """Join blocks of lines, dropping from the end what doesn't fit and saying how many."""
+    if sum(map(len, blocks)) <= room:
+        return [line for block in blocks for line in block]
+    lines = []
+    for i, block in enumerate(blocks):
+        if len(lines) + len(block) > room - 1:   # the last line is for the count
+            return lines + [[(f"+{len(blocks) - i} more", False)]]
+        lines += block
+    return lines
+
+
+def agenda_section(items: list[dict], max_lines: int = PAGE_LINES) -> bytes:
+    """Calendar events (left) and tasks (right) side by side, in at most `max_lines` lines."""
     def wrap(text, prefix):
         lines = textwrap.wrap(text, HALF - len(prefix)) or [""]
         return [[(prefix if i == 0 else " " * len(prefix), False), (line, False)]
                 for i, line in enumerate(lines)]
 
-    events = [[("Calendar", True)]]
-    tasks = [[("Tasks", True)]]
+    # Each entry is a block of one or more lines that prints whole or not at all.
+    events, tasks = [], []
+
+    # Today's events, then the next few days' under "Coming up", in date order.
+    today = datetime.now().date()
+    coming_up = []
 
     # Name and time only, 24-hour clock. Google Tasks has no due *time* (the API only
     # stores the date), so tasks show "Today" -- or "Overdue" if they slipped.
-    SLOT = 9  # "All day" / "Overdue" + 2 spaces
+    SLOT = 9        # "All day" / "Overdue" + 2 spaces
+    DAY_SLOT = 11   # "Wed 14:30" + 2 spaces
     for item in items:
         if item["type"] == "event":
+            if item["date"] > today:
+                day = "Tomorrow" if (item["date"] - today).days == 1 else f"{item['date']:%a}"
+                if item.get("time"):
+                    day = f"{item['date']:%a} {item['time']:%H:%M}"
+                coming_up.append(wrap(item["title"], f"{day:<{DAY_SLOT}}"))
+                continue
             if item.get("allday"):
                 when = "All day"
             elif item.get("time"):
                 when = item["time"].strftime("%H:%M")
             else:
                 when = ""
-            events += wrap(item["title"], f"{when:<{SLOT}}")
+            events.append(wrap(item["title"], f"{when:<{SLOT}}"))
 
         elif item["type"] == "task":
             when = "Overdue" if item.get("overdue") else "Today"
-            tasks += wrap(item["title"], f"{when:<{SLOT}}")
+            tasks.append(wrap(item["title"], f"{when:<{SLOT}}"))
 
         elif item["type"] == "error":
             target = tasks if item.get("source") == "tasks" else events
-            target += wrap(item["title"], "")
+            target.append(wrap(item["title"], ""))
 
-    if len(events) == 1:
-        events.append([("Nothing scheduled.", False)])
-    if len(tasks) == 1:
-        tasks.append([("Nothing due.", False)])
+    events = events or [[[("Nothing scheduled today.", False)]]]
+    tasks = tasks or [[[("Nothing due.", False)]]]
+    if coming_up:   # the heading goes with the first entry, so it never prints alone
+        coming_up[0] = [[], [("Coming up", True)]] + coming_up[0]
+
+    room = max_lines - 3   # blank line, rule, column headings
+    events = [[("Calendar", True)]] + _fit(events + coming_up, room)
+    tasks = [[("Tasks", True)]] + _fit(tasks, room)
 
     out = bytearray()
     out += b"\n"
-    out += escp.BOLD_ON
-    out += b"[ TODAY ]\n"
-    out += escp.BOLD_OFF
     out += divider()
     out += _two_columns(events, tasks)
     return bytes(out)
 
 
-def _sudoku_lines(puzzle: list[list[int]], difficulty: str) -> list[list[tuple[str, bool]]]:
-    """Sudoku as (text, bold) lines: a plain grid whose 3x3 box borders print in bold."""
-    def rule(box_line):
-        parts = []
-        for c in range(9):
-            parts += [("+", box_line or c % 3 == 0), ("---", box_line)]
-        return parts + [("+", True)]
+def _side_by_side(left: list, bitmap: list[list[bool]]) -> bytes:
+    """Text lines (see _segs) in the left half, double-spaced, and a picture in the right.
 
-    lines = [[(f"[ SUDOKU ] {difficulty.capitalize()}", True)], [("-" * HALF, False)]]
-    for r in range(9):
-        lines.append(rule(r % 3 == 0))
-        parts = []
-        for c, v in enumerate(puzzle[r]):
-            parts += [("|", c % 3 == 0), (f" {v} " if v else "   ", False)]
-        lines.append(parts + [("|", True)])
-    lines.append(rule(True))
-    return lines
+    Two text lines hold exactly three 8-row bands, so each line of text shares a pass with
+    the first band of three. Every band is struck twice, 1/216" apart, which closes the gaps
+    between the pins: lines come out solid and black instead of dotted.
+    """
+    indent = 2 + HALF + GAP
+    rows_per_line = 2 * escp.DOTS_PER_TEXT_LINE
+    blank = [False] * len(bitmap[0])
+    count = max(len(left), -(-len(bitmap) // rows_per_line))
+    rows = bitmap + [blank] * (count * rows_per_line - len(bitmap))
+
+    out = bytearray(escp.UNIDIRECTIONAL_ON)
+    for top in range(0, len(rows), 8):
+        columns = bytes(sum(0x80 >> k for k in range(8) if rows[top + k][c]) for c in range(len(blank)))
+        line = []
+        if top % rows_per_line == 0 and top // rows_per_line < len(left):
+            line = left[top // rows_per_line]
+        used = sum(len(t) for t, _ in line)
+        out += b"  " + _segs(line) + b" " * (indent - 2 - used)
+        if any(columns):
+            out += escp.bit_image(columns) + escp.micro_feed(1)
+            out += b" " * indent + escp.bit_image(columns) + escp.micro_feed(23)
+        else:
+            out += escp.micro_feed(24)
+    return bytes(out + escp.UNIDIRECTIONAL_OFF)
 
 
 def sudoku_section(puzzle: list[list[int]], difficulty: str = "medium") -> bytes:
     """Standalone sudoku in the same style as the digest."""
-    out = bytearray(b"\n")
-    for line in _sudoku_lines(puzzle, difficulty):
-        out += _segs(line) + b"\n"
-    return bytes(out)
+    return markets_sudoku_section(None, puzzle, difficulty)
 
 
 def sudoku_large(puzzle: list[list[int]], difficulty: str = "medium", indent: int = 3) -> bytes:
@@ -421,7 +499,7 @@ def sudoku_large(puzzle: list[list[int]], difficulty: str = "medium", indent: in
 
 
 def _market_lines(data: dict) -> list[list[tuple[str, bool]]]:
-    """Markets as half-page (HALF wide) lines, double-spaced to sit beside the sudoku."""
+    """Markets as half-page (HALF wide) lines: column headings, then one line per market."""
     PRICE_END = 16  # name and right-aligned price; then three 7-wide % columns
 
     def pct(v):
@@ -436,11 +514,10 @@ def _market_lines(data: dict) -> list[list[tuple[str, bool]]]:
         return [(name, True), (f"{price:>{PRICE_END - len(name)}}"
                                f"{pct(row['pct'])}{pct(row['week_pct'])}{pct(row['month_pct'])}", False)]
 
-    lines = [[("[ MARKETS ]", True)], [("-" * HALF, False)],
-             [(f"{'Price':>{PRICE_END}}{'Day%':>7}{'Week%':>7}{'Month%':>7}", True)]]
+    lines = [[(f"{'Price':>{PRICE_END}}{'Day%':>7}{'Week%':>7}{'Month%':>7}", True)]]
     rows = data.get("indices", []) + data.get("watchlist", [])
     for row in rows:
-        lines += [fmt_row(row), []]
+        lines.append(fmt_row(row))
     if not rows:
         lines.append([("No market data.", False)])
     return lines
@@ -452,18 +529,23 @@ def markets_sudoku_section(markets: dict | None, puzzle: list[list[int]] | None,
 
     `markets` may be {"error": message}, so a failed fetch still prints the sudoku.
     """
-    columns = []
+    rule = [("-" * HALF, False)]
+    left, left_title, right_title = [], [], []
     if markets is not None:
-        if "error" in markets:
-            columns.append([[("[ MARKETS -- ERROR ]", True)], [("-" * HALF, False)]]
-                           + [[(t, False)] for t in textwrap.wrap(markets["error"], HALF)])
-        else:
-            columns.append(_market_lines(markets))
+        failed = "error" in markets
+        left_title = [("[ MARKETS -- ERROR ]" if failed else "[ MARKETS ]", True)]
+        left = ([[(t, False)] for t in textwrap.wrap(markets["error"], HALF)] if failed
+                else _market_lines(markets))
     if puzzle is not None:
-        columns.append(_sudoku_lines(puzzle, difficulty))
-    if not columns:
+        right_title = [(f"[ SUDOKU ] {difficulty.capitalize()}", True)]
+    if not left_title and not right_title:
         return b""
-    return b"\n" + _two_columns(columns[0], columns[1] if len(columns) > 1 else [])
+
+    out = b"\n" + _two_columns([left_title, rule if left_title else []],
+                               [right_title, rule if right_title else []])
+    if puzzle is None:
+        return out + _two_columns([line for text in left for line in (text, [])], [])
+    return out + _side_by_side(left, sudoku_art.grid_bitmap(puzzle))
 
 
 def error_page(errors: list[tuple[str, str]]) -> bytes:
