@@ -40,7 +40,7 @@ sudo apt update && sudo apt install -y git python3-pip python3-venv
 ## 3. Clone & Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/dot-matrix-digest.git ~/dot-matrix-digest
+git clone https://github.com/gekctek/dot-matrix-digest.git ~/dot-matrix-digest
 cd ~/dot-matrix-digest
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
@@ -82,7 +82,9 @@ Do this on your **desktop**, not the Pi.
 3. Enable **Google Calendar API** and **Google Tasks API**
 4. Go to **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
 5. Application type: **Desktop app**
-6. Download the JSON and save it as `credentials.json`
+6. Download the JSON and save it as `credentials.json` in the project folder
+
+If you haven't set up the OAuth consent screen yet, choose **External** and add your own Google account as a test user. While the app's publishing status is **Testing**, Google expires the login after 7 days; set it to **In production** to avoid re-authorizing every week.
 
 ### 5b. Authorize on your desktop
 
@@ -116,10 +118,11 @@ Minimum required settings to update:
 | Key | Example | Notes |
 |-----|---------|-------|
 | `printer.device` | `/dev/usb/lp0` | Check step 4 |
-| `weather.location` | `Buffalo, NY` | City name or lat,lon |
+| `weather.location` | `Midland, MI` | City name or lat,lon; blank detects it from your IP |
 | `schedule.morning_time` | `07:00` | 24hr format |
-| `schedule.timezone` | `America/New_York` | [TZ list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
-| `weather.api_key` | `abc123` | Optional — leave blank to use wttr.in |
+| `schedule.timezone` | `America/Detroit` | [TZ list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
+| `weather.api_key` | `abc123` | Only for `weather.provider: openweathermap`; wttr.in needs no key |
+| `news.rss_feeds` | see config | RSS feeds, or `type: ourmidland` for the Midland Daily News |
 | `markets.watchlist` | see config | Add/remove tickers |
 | `ai.api_key` | `sk-ant-...` | Optional — Anthropic key for AI features |
 
@@ -177,7 +180,9 @@ If already printing it returns `429 — Already printing, please wait.`
 
 ## 10. Updating
 
-Updates are pulled automatically every morning before the digest prints.
+Updates are pulled automatically every morning before the digest prints. The running service keeps using the code it started with, so new code takes effect after the next restart.
+
+If an update changes `config.yaml` and you have edited it on the Pi, the pull fails and an error page prints; resolve it with `git stash`, `git pull`, `git stash pop`.
 
 To force an immediate update manually:
 

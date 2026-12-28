@@ -2,16 +2,17 @@
 
 A self-hosted morning digest that prints automatically on an Epson LX-350 dot matrix printer via Raspberry Pi. Tear it off with your coffee.
 
-![preview](preview.html)
+![Sample digest](docs/preview.png)
+
+*Rendered from the printer data with sample content.*
 
 ## What it prints
 
-- **Weather** — current conditions, high/low, wind, UV, pressure, sunrise/sunset, moon phase, ASCII art icon
-- **Today** — Google Calendar events and Google Tasks due today or overdue, merged and sorted by time
-- **News** — AI-filtered top stories from configured RSS feeds (falls back to top 3 without AI)
-- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %)
+- **Weather** — condition, low-high, wind direction and speed, UV, sunrise-sunset with day length, moon phase, humidity, precipitation chance, pressure and visibility. Metric, with pictures printed as dot graphics
+- **Today** — Google Calendar events (left) and Google Tasks due today or overdue (right)
+- **News** — top stories, one section per configured source: RSS feeds, plus a scraper for the Midland Daily News. Optional AI filtering
+- **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %), beside the sudoku
 - **Sudoku** — freshly generated puzzle, configurable difficulty
-- **Word Search** — themed grid (Space, Weather, Ocean, Geology, Cooking, Aviation)
 - **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered
 
 ## Requirements
@@ -30,7 +31,7 @@ git clone https://github.com/Gekctek/dot-matrix-digest.git
 cd dot-matrix-digest
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
-cp config.yaml config.yaml  # edit with your settings
+nano config.yaml            # edit with your settings
 venv/bin/python digest.py   # one-shot test print
 ```
 
@@ -64,11 +65,11 @@ printer:
 
 schedule:
   morning_time: "07:00"
-  timezone: "America/New_York"
+  timezone: "America/Detroit"   # all printed times and the schedule use this
 
 weather:
   provider: wttr.in        # or openweathermap
-  location: "Buffalo, NY"
+  location: ""             # city or lat,lon; blank = detect from your IP
 
 news:
   rss_feeds:
@@ -83,6 +84,9 @@ markets:
   watchlist:
     - symbol: BTC-USD
       name: Bitcoin
+
+sudoku:
+  difficulty: medium       # easy | medium | hard
 
 ai:
   api_key: ""              # Anthropic key — leave blank to disable
@@ -103,6 +107,7 @@ dot-matrix-digest/
 ├── main.py              # long-running service (scheduler + alerts + HTTP trigger)
 ├── digest.py            # one-shot morning print
 ├── config.yaml          # all settings
+├── tzsetup.py           # applies schedule.timezone to the process
 ├── requirements.txt
 ├── ai/
 │   ├── client.py        # Anthropic API wrapper (no-op if no key)
@@ -114,12 +119,14 @@ dot-matrix-digest/
 │   └── google.py        # OAuth2 helper for Calendar + Tasks
 ├── deploy/
 │   └── dot-matrix-digest.service  # systemd unit file
+├── docs/
+│   └── preview.png      # sample digest image
 ├── printer/
 │   └── device.py        # writes ESC/P bytes to printer device
 ├── renderer/
 │   ├── escp.py          # ESC/P command constants
 │   ├── layout.py        # all section renderers
-│   └── weather_art.py   # ASCII weather icons
+│   └── weather_art.py   # weather pictures (dot graphics)
 └── sources/
     ├── agenda.py        # merges calendar + tasks
     ├── feeds.py         # raw RSS fetcher
@@ -127,9 +134,9 @@ dot-matrix-digest/
     ├── gtasks.py        # Google Tasks
     ├── market.py        # stock/index/crypto prices via yfinance
     ├── news.py          # news aggregator
+    ├── ourmidland.py    # Midland Daily News homepage scraper
     ├── sudoku.py        # puzzle generator
-    ├── weather.py       # weather fetcher
-    └── wordsearch.py    # word search generator
+    └── weather.py       # weather fetcher
 ```
 
 ## AI Features
@@ -140,7 +147,7 @@ All AI features are optional. Set `ai.api_key` in `config.yaml` to an [Anthropic
 - **News summarization** — optional paragraph summary before headlines
 - **Alert condensing** — shortens breaking news alerts to fit cleanly on the page
 
-Without a key everything works normally — news falls back to top 3 stories, alerts print as-is.
+Without a key everything works normally — news prints the first 5 stories from each source, alerts print as-is.
 
 ## Error Handling
 

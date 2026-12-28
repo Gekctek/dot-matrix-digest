@@ -2,7 +2,7 @@
 import traceback
 import yaml
 import tzsetup
-from sources import weather, news, sudoku, market, wordsearch, agenda
+from sources import weather, news, sudoku, market, agenda
 from renderer import layout
 from printer.device import Printer
 from ai import client as ai_client
@@ -62,16 +62,22 @@ def run(config_path: str = "config.yaml"):
 
     section_safe("News", build_news)
 
-    if config.get("markets", {}).get("enabled", True):
-        section_safe("Markets", lambda: layout.market_section(market.fetch(config.get("markets", {}))))
-
-    if config.get("sudoku", {}).get("enabled", True):
-        def build_puzzles():
-            difficulty = config.get("sudoku", {}).get("difficulty", "medium")
+    def build_markets_sudoku():
+        markets = puzzle = None
+        difficulty = config.get("sudoku", {}).get("difficulty", "medium")
+        if config.get("markets", {}).get("enabled", True):
+            try:
+                markets = market.fetch(config.get("markets", {}))
+            except Exception as e:
+                # They share a section, so don't let a market failure take the sudoku with it.
+                errors.append(("Markets", traceback.format_exc()))
+                print(f"[digest] ERROR in Markets: {e}")
+                markets = {"error": str(e)}
+        if config.get("sudoku", {}).get("enabled", True):
             puzzle, _ = sudoku.generate(difficulty)
-            ws = wordsearch.generate()
-            return layout.puzzles_section(puzzle, difficulty, ws)
-        section_safe("Puzzles", build_puzzles)
+        return layout.markets_sudoku_section(markets, puzzle, difficulty)
+
+    section_safe("Markets / Sudoku", build_markets_sudoku)
 
     out += layout.footer()
 

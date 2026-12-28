@@ -116,81 +116,124 @@ def _two_columns(left: list, right: list) -> bytes:
     return bytes(out)
 
 
-def _moon_bands(fraction: float, text_lines: int, col_chars: int) -> list[tuple[bytes, bytes]]:
-    """Render the moon as ESC/P graphics, split per text line into (8-row, 4-row) bands.
-
-    The disc is as tall as `text_lines` lines (6 lines = 1 inch) and is centred in a
-    column `col_chars` characters wide (10 cpi).
-    """
+def _graphic_dots(text_lines: int) -> tuple[int, int]:
+    """(width, height) in printer dots of a square graphic `text_lines` lines tall."""
     rows = text_lines * escp.DOTS_PER_TEXT_LINE
-    inches = rows / escp.GRAPHICS_DPI_Y
-    width = round(inches * escp.GRAPHICS_DPI_X)
-    pad = round((col_chars / 10 - inches) / 2 * escp.GRAPHICS_DPI_X)
-    bitmap = weather_art.moon_bitmap(fraction, width, rows)
+    return round(rows / escp.GRAPHICS_DPI_Y * escp.GRAPHICS_DPI_X), rows
+
+
+def _bands(bitmap: list[list[bool]], col_chars: int) -> list[tuple[bytes, bytes]]:
+    """Split a bitmap into ESC/P (8-row, 4-row) bands, one pair per text line.
+
+    Each band is centred in, and exactly fills, a column `col_chars` characters wide
+    (10 cpi), so whatever follows it on the line stays aligned.
+    """
+    total = col_chars * escp.GRAPHICS_DPI_X // 10
+    width = len(bitmap[0])
+    pad = (total - width) // 2
 
     def band(top: int, height: int) -> bytes:
-        cols = bytearray(pad)
+        cols = bytearray(total)
         for c in range(width):
-            byte = 0
             for k in range(height):
                 if bitmap[top + k][c]:
-                    byte |= 0x80 >> k
-            cols.append(byte)
+                    cols[pad + c] |= 0x80 >> k
         return escp.bit_image(bytes(cols))
 
-    return [(band(t, 8), band(t + 8, 4)) for t in range(0, rows, escp.DOTS_PER_TEXT_LINE)]
+    return [(band(t, 8), band(t + 8, 4)) for t in range(0, len(bitmap), escp.DOTS_PER_TEXT_LINE)]
+
+
+def _temp_range(low: int, high: int) -> str:
+    """'30-35C', or '-8 to -3C' when a minus sign would make the dash ambiguous."""
+    return f"{low} to {high}C" if low < 0 or high < 0 else f"{low}-{high}C"
+
+
+def _sun_range(sunrise: str, sunset: str) -> list[str]:
+    """['07:58-16:59', '(9h 01m)']; no day length if either time is missing."""
+    text = f"{sunrise}-{sunset}"
+    try:
+        length = datetime.strptime(sunset, "%H:%M") - datetime.strptime(sunrise, "%H:%M")
+    except ValueError:
+        return [text]
+    minutes = length.seconds // 60
+    return [text, f"({minutes // 60}h {minutes % 60:02d}m)"]
 
 
 def weather_section(data: dict) -> bytes:
+    """Five columns: condition, wind, sun, moon, labelled readings.
+
+    A column is a list of lines; each line is either a (text, bold) pair or an
+    (upper, lower) pair of graphics bands from _bands().
+    """
     if "error" in data:
         return section("Weather", [f"Unavailable: {data['error']}"])
 
-    key = data.get("condition_key", "cloudy")
-    icon_lines = weather_art.get(key)
-    icon_bold = weather_art.is_bold(key)
+    # 2 + ICON 16 + 1 + WIND 10 + 1 + SUN 15 + 1 + MOON 12 + 4 + DATA 18 = 80
+    ICON, WIND, SUN, MOON, DATA = 16, 10, 15, 12, 18
+    # Every column is 7 lines tall so their tops and bottoms line up: a line of text, a
+    # picture and a line of text (the sun has a shorter picture and two lines under it).
+    PICTURE_LINES, SUN_LINES = 5, 4
 
+    blank = ("", False)
+
+    def text(value, width, bold=False):
+        return (str(value).center(width), bold)
+
+    # Condition name (wrapped if long), picture, low-high temperature.
+    picture_w, picture_h = _graphic_dots(PICTURE_LINES)
+    condition = [text(d, ICON, True)
+                 for d in textwrap.wrap(data.get("description", "").strip(), ICON) or [""]]
+    condition += _bands(weather_art.condition_bitmap(
+        data.get("condition_key", "cloudy"), picture_h, picture_w / weather_art.CANVAS_H), ICON)
+    if data.get("temp_low") is not None and data.get("temp_high") is not None:
+        condition.append(text(_temp_range(data["temp_low"], data["temp_high"]), ICON, True))
+
+    # Direction the wind comes from, compass arrow pointing to it, speed. Below 2 km/h
+    # (Beaufort 0) there is no meaningful direction, so show still lines instead.
+    speed = data.get("wind_speed")
+    wind_dir = data.get("wind_dir", "")
+    arrow = weather_art.wind_bitmap(wind_dir, picture_w, picture_h)
+    if speed is not None and speed < 2:
+        wind_dir, arrow = "Calm", weather_art.calm_bitmap(picture_w, picture_h)
+    elif arrow is None:
+        wind_dir, arrow = "Variable", weather_art.compass_bitmap(picture_w, picture_h)
+    wind = [text(wind_dir, WIND, True)]
+    wind += _bands(arrow, WIND)
+    wind.append(text(f"{speed if speed is not None else '?'} km/h", WIND))
+
+    # UV, sun, sunrise-sunset, day length.
     uv = data.get("uv_index")
-    precip = data.get("precip_chance")
-    # Columns: 2 + ICON_COL 16 + 2 + LEFT 23 + RIGHT 20 + 2 + MOON_COL 15 = 80
-    ICON_COL, LEFT, RIGHT, MOON_COL = 16, 23, 20, 15
+    sun = [text(f"UV {uv} {_uv_label(uv)}" if uv is not None else "", SUN, True)]
+    sun += _bands(weather_art.sun_bitmap(*_graphic_dots(SUN_LINES)), SUN)
+    sun += [text(line, SUN) for line in _sun_range(data.get("sunrise", "?"), data.get("sunset", "?"))]
 
-    def row(left, right=None):
-        parts = _field(*left, width=LEFT)
-        parts += _field(*right, width=RIGHT) if right else [(" " * RIGHT, False)]
-        return parts
+    # Labelled readings, one every other line.
+    readings = [("Humidity", f"{data.get('humidity', '?')}%")]
+    if data.get("precip_chance") is not None:
+        readings.append(("Precip", f"{data['precip_chance']}%"))
+    readings += [("Pressure", f"{data.get('pressure', '?')} hPa"),
+                 ("Visibility", f"{data.get('visibility', '?')} km")]
 
-    detail_lines = [
-        row(("Now", f"{data.get('temp', '?')}F (feels {data.get('feels_like', '?')}F)"),
-            ("Wind", f"{data.get('wind_dir', '')} {data.get('wind_speed', '?')} mph")),
-        row(("High", f"{data.get('temp_high', '?')}F"),
-            ("UV", f"{uv} ({_uv_label(uv)})") if uv is not None else None),
-        row(("Low", f"{data.get('temp_low', '?')}F"),
-            ("Precip", f"{precip}%") if precip is not None else None),
-        row(("Humidity", f"{data.get('humidity', '?')}%"),
-            ("Pressure", f"{data.get('pressure', '?')} inHg")),
-        row(("Sunrise", data.get("sunrise", "?")),
-            ("Sunset", data.get("sunset", "?"))),
-        row(("Visibility", f"{data.get('visibility', '?')} mi")),
-    ]
+    details = []
+    for reading in readings:
+        details += [_field(*reading, width=DATA), blank]
+    details.pop()
 
-    # Left column: condition name (bold, centred, wrapped if long) above the icon.
-    desc = textwrap.wrap(data.get("description", "").strip(), ICON_COL) or [""]
-    left_lines = [(d.center(ICON_COL), True) for d in desc]
-    while icon_lines and not icon_lines[0].strip():
-        icon_lines = icon_lines[1:]
-    while icon_lines and not icon_lines[-1].strip():
-        icon_lines = icon_lines[:-1]
-    left_lines += [(line.center(ICON_COL), icon_bold) for line in icon_lines]
-
-    # Right column: a 1-inch moon printed as bit-image graphics across the first
-    # MOON_LINES text lines, with the phase name as text underneath.
-    MOON_LINES = 6
-    moon_bands = []
+    # Phase name split around the moon: "Waning" above, "Gibbous" below.
+    above, _, below = data.get("moon", "").partition(" ")
+    moon = [text(above, MOON, True)]
     if data.get("moon_fraction") is not None:
-        moon_bands = _moon_bands(data["moon_fraction"], MOON_LINES, MOON_COL)
-    moon_lines = [None] * len(moon_bands)
-    if data.get("moon"):
-        moon_lines.append((data["moon"].center(MOON_COL).rstrip(), True))
+        margin = 5  # dots above and below, so the disc is no bigger than its neighbours
+        disc_h = picture_h - 2 * margin
+        disc_w = round(disc_h * escp.GRAPHICS_DPI_X / escp.GRAPHICS_DPI_Y)
+        empty = [[False] * disc_w] * margin
+        moon += _bands(empty + weather_art.moon_bitmap(data["moon_fraction"], disc_w, disc_h) + empty, MOON)
+    else:
+        moon += [blank] * PICTURE_LINES
+    moon.append(text(below, MOON, True))
+
+    columns = [(2, condition, ICON), (1, wind, WIND), (1, sun, SUN), (1, moon, MOON),
+               (4, details, DATA)]
 
     out = bytearray()
     out += b"\n"
@@ -199,24 +242,34 @@ def weather_section(data: dict) -> bytes:
     out += escp.BOLD_OFF
     out += divider()
 
-    blank_icon = (" " * ICON_COL, False)
-    blank_detail = [(" " * (LEFT + RIGHT), False)]
-    for i in range(max(len(left_lines), len(detail_lines), len(moon_lines))):
-        left = left_lines[i] if i < len(left_lines) else blank_icon
-        detail = detail_lines[i] if i < len(detail_lines) else blank_detail
-        moon = moon_lines[i] if i < len(moon_lines) else None
-        text = _segs([("  ", False), left, ("  ", False)] + detail + [("  ", False)])
-        if i < len(moon_bands):
-            # Text + top 8 dot rows, nudge down, bottom 4 rows, nudge to the next line.
-            upper, lower = moon_bands[i]
-            if i == 0:
-                out += escp.UNIDIRECTIONAL_ON
-            out += text + upper + escp.micro_feed(24)
-            out += b" " * (2 + ICON_COL + 2 + LEFT + RIGHT + 2) + lower + escp.micro_feed(12)
-            if i == len(moon_bands) - 1:
-                out += escp.UNIDIRECTIONAL_OFF
+    # Every line advances exactly 36/216" (one text line). Lines with graphics print in
+    # two passes: text + top 8 dot rows, then the bottom 4 dot rows.
+    out += escp.UNIDIRECTIONAL_ON
+    height = max(len(lines) for _, lines, _ in columns)
+    # Centre anything shorter, e.g. when a long condition name wraps.
+    columns = [(gap, [blank] * ((height - len(lines)) // 2) + lines, width)
+               for gap, lines, width in columns]
+    for i in range(height):
+        upper, lower = bytearray(), bytearray()
+        has_graphics = False
+        for gap, lines, width in columns:
+            upper += b" " * gap
+            lower += b" " * gap
+            cell = lines[i] if i < len(lines) else blank
+            if isinstance(cell, tuple) and isinstance(cell[0], bytes):
+                has_graphics = True
+                upper += cell[0]
+                lower += cell[1]
+                continue
+            parts = cell if isinstance(cell, list) else [cell]
+            used = sum(len(t) for t, _ in parts)
+            upper += _segs(parts) + b" " * (width - used)
+            lower += b" " * width
+        if has_graphics:
+            out += upper + escp.micro_feed(24) + lower + escp.micro_feed(12)
         else:
-            out += (text + (_segs([moon]) if moon else b"")).rstrip() + b"\n"
+            out += upper.rstrip() + b"\n"
+    out += escp.UNIDIRECTIONAL_OFF
 
     return bytes(out)
 
@@ -287,7 +340,7 @@ def _sudoku_lines(puzzle: list[list[int]], difficulty: str) -> list[list[tuple[s
 
 
 def sudoku_section(puzzle: list[list[int]], difficulty: str = "medium") -> bytes:
-    """Standalone sudoku in the same style as the digest's puzzles section."""
+    """Standalone sudoku in the same style as the digest."""
     out = bytearray(b"\n")
     for line in _sudoku_lines(puzzle, difficulty):
         out += _segs(line) + b"\n"
@@ -332,67 +385,49 @@ def sudoku_large(puzzle: list[list[int]], difficulty: str = "medium", indent: in
     return bytes(out)
 
 
-def market_section(data: dict) -> bytes:
-    out = bytearray()
-    out += b"\n"
-    out += escp.BOLD_ON
-    out += b"[ MARKETS ]\n"
-    out += escp.BOLD_OFF
-    out += divider()
+def _market_lines(data: dict) -> list[list[tuple[str, bool]]]:
+    """Markets as half-page (HALF wide) lines, double-spaced to sit beside the sudoku."""
+    PRICE_END = 21  # name + dot leaders + right-aligned price; then two 8-wide % columns
 
     def pct(v):
         return f"{v:+.2f}%" if v is not None else "n/a"
 
-    NAME_W = 40  # name + dot leaders + right-aligned price
-
-    def fmt_row(name, close, day_pct, week_pct):
+    def fmt_row(row):
         # Dot leaders run from the name to a right-aligned price so the eye follows the row.
-        price = f"{close:,.2f}"
-        leader = " " + "." * (NAME_W - len(name) - len(price) - 2) + " "
-        return f"  {name}{leader}{price}   {pct(day_pct):>9}   {pct(week_pct):>9}"
+        # Cents are dropped from 1,000 up to leave room for them.
+        price = f"{row['close']:,.0f}" if row["close"] >= 1000 else f"{row['close']:,.2f}"
+        name = row["name"][:PRICE_END - len(price) - 3]
+        leader = " " + "." * (PRICE_END - len(name) - len(price) - 2) + " "
+        return [(f"{name}{leader}{price}{pct(row['pct']):>8}{pct(row['week_pct']):>8}", False)]
 
-    out += f"  {'Price':>{NAME_W}}   {'Day':>9}   {'Week':>9}\n".encode()
-
-    for row in data.get("indices", []):
-        out += fmt_row(row["name"], row["close"], row["pct"], row["week_pct"]).encode()
-        out += b"\n"
-
-    if data.get("watchlist"):
-        out += b"\n"
-        for row in data["watchlist"]:
-            out += fmt_row(row["name"], row["close"], row["pct"], row["week_pct"]).encode()
-            out += b"\n"
-
-    return bytes(out)
+    lines = [[("[ MARKETS ]", True)], [("-" * HALF, False)],
+             [(f"{'Price':>{PRICE_END}}{'Day':>8}{'Week':>8}", False)]]
+    rows = data.get("indices", []) + data.get("watchlist", [])
+    for row in rows:
+        lines += [fmt_row(row), []]
+    if not rows:
+        lines.append([("No market data.", False)])
+    return lines
 
 
-def puzzles_section(puzzle: list[list[int]], sudoku_difficulty: str, ws: dict) -> bytes:
-    """Sudoku (left) and word search (right) side by side, each half the page.
+def markets_sudoku_section(markets: dict | None, puzzle: list[list[int]] | None,
+                           difficulty: str = "medium") -> bytes:
+    """Markets (left) and sudoku (right) side by side. Pass None to leave either out.
 
-    The word list sits under the sudoku so both columns end at about the same line.
+    `markets` may be {"error": message}, so a failed fetch still prints the sudoku.
     """
-    # HALF (37) = 9 sudoku cells * 4 + 1, and 13 word-search letters * 3 - 2
-    def cell(text, bold=False):
-        return [(text, bold)]
-
-    left = _sudoku_lines(puzzle, sudoku_difficulty)
-
-    # --- Word list under the sudoku, three columns ---
-    words = ws["words"]
-    left += [cell(""), cell("Word search words:", True), cell("")]
-    per_col = (len(words) + 2) // 3
-    for i in range(per_col):
-        row = [words[j] for j in range(i, len(words), per_col)]
-        left.append(cell("".join(f"{w:<13}" for w in row)))
-
-    # --- Word search grid, a blank line between rows to keep it square on paper ---
-    right = [cell(f"[ WORD SEARCH ] {ws['theme']}", True), cell("-" * HALF)]
-    for i, grid_row in enumerate(ws["grid"]):
-        if i:
-            right.append(cell(""))
-        right.append(cell("  ".join(grid_row)))
-
-    return b"\n" + _two_columns(left, right)
+    columns = []
+    if markets is not None:
+        if "error" in markets:
+            columns.append([[("[ MARKETS -- ERROR ]", True)], [("-" * HALF, False)]]
+                           + [[(t, False)] for t in textwrap.wrap(markets["error"], HALF)])
+        else:
+            columns.append(_market_lines(markets))
+    if puzzle is not None:
+        columns.append(_sudoku_lines(puzzle, difficulty))
+    if not columns:
+        return b""
+    return b"\n" + _two_columns(columns[0], columns[1] if len(columns) > 1 else [])
 
 
 def error_page(errors: list[tuple[str, str]]) -> bytes:

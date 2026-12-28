@@ -36,21 +36,21 @@ def _moon_phase(date: datetime) -> str:
 
 def _condition_key(description: str, icon_code: str = "") -> str:
     d = description.lower()
-    if "thunderstorm" in d:  return "thunderstorm"
-    if "snow" in d:          return "snow"
-    if "sleet" in d or "freezing" in d: return "sleet"
-    if "rain" in d or "drizzle" in d:   return "rain"
+    if "thunder" in d:  return "thunderstorm"
+    if "snow" in d or "blizzard" in d:          return "snow"
+    if "sleet" in d or "ice pellets" in d or ("freezing" in d and "fog" not in d): return "sleet"
+    if "rain" in d or "drizzle" in d or "shower" in d:   return "rain"
     if "fog" in d or "mist" in d or "haze" in d: return "fog"
     if "overcast" in d:      return "overcast"
     if "cloud" in d:
-        return "partly_cloudy" if "few" in d or "scattered" in d else "cloudy"
+        return "partly_cloudy" if "few" in d or "scattered" in d or "partly" in d else "cloudy"
     if "clear" in d or "sun" in d: return "sunny"
     return "cloudy"
 
 
 def fetch_openweathermap(location: str, api_key: str) -> dict:
     url = "https://api.openweathermap.org/data/2.5/weather"
-    resp = requests.get(url, params={"q": location, "appid": api_key, "units": "imperial"}, timeout=10)
+    resp = requests.get(url, params={"q": location, "appid": api_key, "units": "metric"}, timeout=10)
     resp.raise_for_status()
     d = resp.json()
 
@@ -64,15 +64,13 @@ def fetch_openweathermap(location: str, api_key: str) -> dict:
     return {
         "condition_key": _condition_key(desc, icon),
         "description":   desc,
-        "temp":          round(d["main"]["temp"]),
-        "feels_like":    round(d["main"]["feels_like"]),
         "temp_high":     round(d["main"]["temp_max"]),
         "temp_low":      round(d["main"]["temp_min"]),
         "humidity":      d["main"]["humidity"],
-        "wind_speed":    round(d["wind"]["speed"]),
+        "wind_speed":    round(d["wind"]["speed"] * 3.6),  # m/s to km/h
         "wind_dir":      _wind_dir(d["wind"].get("deg", 0)),
-        "visibility":    round(d.get("visibility", 0) / 1609.34, 1),
-        "pressure":      round(d["main"]["pressure"] * 0.02953, 2),
+        "visibility":    round(d.get("visibility", 0) / 1000),
+        "pressure":      d["main"]["pressure"],
         "uv_index":      None,  # requires separate OWM call
         "precip_chance": None,  # requires OWM forecast API
         "sunrise":       sunrise,
@@ -101,15 +99,13 @@ def fetch_wttr(location: str) -> dict:
     return {
         "condition_key": _condition_key(desc),
         "description":   desc,
-        "temp":          int(cur["temp_F"]),
-        "feels_like":    int(cur["FeelsLikeF"]),
-        "temp_high":     int(today["maxtempF"]),
-        "temp_low":      int(today["mintempF"]),
+        "temp_high":     int(today["maxtempC"]),
+        "temp_low":      int(today["mintempC"]),
         "humidity":      int(cur["humidity"]),
-        "wind_speed":    int(cur["windspeedMiles"]),
+        "wind_speed":    int(cur["windspeedKmph"]),
         "wind_dir":      cur["winddir16Point"],
-        "visibility":    float(cur["visibility"]),
-        "pressure":      round(int(cur["pressure"]) * 0.02953, 2),
+        "visibility":    int(cur["visibility"]),
+        "pressure":      int(cur["pressure"]),
         "uv_index":      int(cur.get("uvIndex", 0)),
         "precip_chance": precip,
         "sunrise":       _to_24h(moon.get("sunrise", "")),
