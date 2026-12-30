@@ -113,7 +113,7 @@ ai:
   summarize_alerts: true # condense breaking alerts before printing
 
 alerts:
-  enabled: true
+  enabled: false          # prints a page at any hour when a story contains a keyword below
   check_interval_seconds: 300
   keywords:
     - breaking

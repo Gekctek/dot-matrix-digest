@@ -15,7 +15,7 @@ Two 11" sheets: weather, agenda, markets and sudoku on the first, news on the se
 - **News** — a full page of the stories that matter to you, picked and written up by Claude from local, state, national, world and science sources, each labelled with its area. Runners-up are listed under "Also today". Without an API key it prints plain headlines
 - **Markets** — S&P 500, Dow, Nasdaq + personal watchlist incl. crypto (price, day %, week %, month %), beside the sudoku
 - **Sudoku** — freshly generated puzzle, configurable difficulty
-- **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered
+- **Breaking alerts** — watches RSS feeds for keywords, prints immediately when triggered (off by default)
 
 ## Requirements
 
@@ -33,11 +33,11 @@ git clone https://github.com/Gekctek/dot-matrix-digest.git
 cd dot-matrix-digest
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
-nano config.yaml            # edit with your settings
+nano config.local.yaml      # your settings and API key; overrides config.yaml
 venv/bin/python digest.py   # one-shot test print
 ```
 
-For full Raspberry Pi setup including Google OAuth, systemd service, and SSH-free operation, see [SETUP.md](SETUP.md).
+To run it every morning on a Raspberry Pi, follow [SETUP.md](SETUP.md). It also covers the Google login and API key.
 
 ## Usage
 

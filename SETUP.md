@@ -1,205 +1,208 @@
 # Raspberry Pi Setup Guide
 
-## Prerequisites
+Takes the digest from "works on my computer" to "prints by itself every morning". Follow the steps in order. Each one ends with a check, so you know it worked before moving on.
 
-- Raspberry Pi (any model with USB)
-- Raspberry Pi OS Lite (64-bit recommended)
-- Epson LX-350 connected via USB
-- Google Cloud project with Calendar API + Tasks API enabled
-- `credentials.json` downloaded from Google Cloud Console
+## What you need
+
+- **Raspberry Pi 3, 4, 5 or Zero 2 W.** It must be a 64-bit model. The Zero 2 W also needs a micro-USB to USB-A adapter for the printer.
+- **microSD card** (16 GB or more) and the right **power supply** for the Pi
+- **Epson LX-350** with a USB A-to-B cable and 9.5" x 11" continuous paper
+- **Wi-Fi or Ethernet** where the printer lives
+- **Your computer**, with a working copy of this project on it
+
+You also need these three private files. They are never committed, so a fresh clone doesn't have them:
+
+| File | What it is | If you don't have it |
+|------|------------|----------------------|
+| `credentials.json` | Google app credentials | [Appendix A](#appendix-a-google-login) |
+| `token.json` | Your Google login | [Appendix A](#appendix-a-google-login) |
+| `config.local.yaml` | Anthropic API key and personal settings | [Appendix B](#appendix-b-configlocalyaml) |
+
+The digest runs without them, but the calendar and tasks print an error and the news is plain headlines.
 
 ---
 
-## 1. Flash & First Boot
+## 1. Flash the SD card
 
-Use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to flash Raspberry Pi OS Lite.
+1. Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer. Use the latest version: older ones don't apply the settings below to current Raspberry Pi OS.
+2. Choose your Pi model, then **Raspberry Pi OS Lite (64-bit)** (it may be under "Raspberry Pi OS (other)"), then the SD card.
+3. When it offers customisation, set:
+   - **Hostname:** `digest`
+   - **Username:** `pi`, plus a password you'll remember. The service file expects the name `pi`.
+   - **Wi-Fi:** your network name and password (skip for Ethernet)
+   - **Localisation:** your timezone
+   - **Remote access:** turn on SSH
+4. Write the card, put it in the Pi and plug in the power.
 
-Before writing, click the gear icon and configure:
-- Hostname: `digest`
-- Enable SSH: yes
-- Username: `pi`
-- Set your password
-- Configure WiFi (SSID + password)
-
-Boot the Pi, wait ~60 seconds, then SSH in from your desktop:
+**Check:** after a few minutes, this logs you in from your computer:
 
 ```bash
 ssh pi@digest.local
 ```
 
----
-
-## 2. System Dependencies
-
-```bash
-sudo apt update && sudo apt install -y git python3-pip python3-venv
-```
+If the name isn't found, look up the Pi's IP address in your router and use `ssh pi@<ip address>`.
 
 ---
 
-## 3. Clone & Install
+## 2. Install the software
+
+On the Pi:
 
 ```bash
+sudo apt update && sudo apt full-upgrade -y
+sudo apt install -y git python3-pip python3-venv
 git clone https://github.com/gekctek/dot-matrix-digest.git ~/dot-matrix-digest
 cd ~/dot-matrix-digest
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 ```
 
----
+The last command can take several minutes on a small Pi.
 
-## 4. Printer Permissions
-
-```bash
-sudo usermod -a -G lp pi
-```
-
-Log out and back in for the group change to take effect:
+**Check:** this prints `OK`:
 
 ```bash
-exit
-ssh pi@digest.local
+venv/bin/python -c "import main; print('OK')"
 ```
-
-Verify the printer is visible:
-
-```bash
-ls /dev/usb/lp0
-```
-
-> If it shows `/dev/lp0` instead (parallel), update `printer.device` in `config.yaml` accordingly.
 
 ---
 
-## 5. Google OAuth Credentials
+## 3. Copy your private files
 
-Do this on your **desktop**, not the Pi.
-
-### 5a. Create credentials in Google Cloud Console
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create a new project (or use existing)
-3. Enable **Google Calendar API** and **Google Tasks API**
-4. Go to **APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID**
-5. Application type: **Desktop app**
-6. Download the JSON and save it as `credentials.json` in the project folder
-
-If you haven't set up the OAuth consent screen yet, choose **External** and add your own Google account as a test user. While the app's publishing status is **Testing**, Google expires the login after 7 days; set it to **In production** to avoid re-authorizing every week.
-
-### 5b. Authorize on your desktop
+On your **computer**, from its copy of the project:
 
 ```bash
-# on your desktop — install the google libraries if needed:
-pip install google-auth-oauthlib google-api-python-client
-
-# run the auth flow (opens a browser):
 cd ~/git/dot-matrix-digest
-python -m auth.google   # run from the project folder
+scp credentials.json token.json config.local.yaml pi@digest.local:~/dot-matrix-digest/
 ```
 
-This saves `token.json` locally.
-
-### 5c. Copy both files to the Pi
+Then on the **Pi**, make them readable only by you:
 
 ```bash
-scp credentials.json token.json pi@digest.local:~/dot-matrix-digest/
+cd ~/dot-matrix-digest
+chmod 600 credentials.json token.json config.local.yaml
+```
+
+**Check:** `git status --short` on the Pi prints nothing. The files are there, but git ignores them.
+
+---
+
+## 4. Connect the printer
+
+1. Plug the printer into the Pi and turn it on.
+2. Load the paper so that a perforation is right at the print head. Page breaks are measured from wherever the paper starts, and every print ends at the top of the next sheet, so this only needs doing when you load paper or clear a jam.
+3. Give the `pi` user access to the printer:
+
+   ```bash
+   sudo usermod -a -G lp pi
+   exit
+   ```
+
+4. Log back in with `ssh pi@digest.local`. The new permission only applies after logging in again.
+
+**Check:** `groups` includes `lp`, and this lists the printer:
+
+```bash
+ls -l /dev/usb/lp0
 ```
 
 ---
 
-## 6. Configure
+## 5. Check the settings
+
+`config.yaml` holds the shared settings and is updated from GitHub. **Don't edit it on the Pi:** an edit there can block automatic updates. Put anything you want to change on the Pi in `config.local.yaml`, which goes on top of it:
 
 ```bash
-nano ~/dot-matrix-digest/config.yaml
+nano ~/dot-matrix-digest/config.local.yaml
 ```
-
-Minimum required settings to update:
-
-| Key | Example | Notes |
-|-----|---------|-------|
-| `printer.device` | `/dev/usb/lp0` | Check step 4 |
-| `weather.location` | `Midland, MI` | City name or lat,lon; blank detects it from your IP |
-| `schedule.morning_time` | `07:00` | 24hr format |
-| `schedule.timezone` | `America/Detroit` | [TZ list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
-| `weather.api_key` | `abc123` | Only for `weather.provider: openweathermap`; wttr.in needs no key |
-| `news.interests` | see config | What the AI editor picks for you, in plain English |
-| `news.weights` | local/state 3, national/science 1, world 0 | Points added to a story's score (up to 20) by area |
-| `news.sources` | see config | RSS feeds, or `type: ourmidland` for the Midland Daily News |
-| `markets.watchlist` | see config | Add/remove tickers |
-| `agenda.calendar.calendars` | `primary` + US holidays | Google calendar IDs to read |
-| `agenda.calendar.upcoming_days` | `3` | How far ahead "Coming up" looks |
-| `ai.api_key` | `sk-ant-...` | Optional. Put it in `config.local.yaml`, never in `config.yaml` (that file is public) |
-
-Create `~/dot-matrix-digest/config.local.yaml` for the API key, readable only by you:
 
 ```yaml
 ai:
-  api_key: "your key"
+  api_key: "your key"      # already here if you copied the file
+
+schedule:
+  morning_time: "06:30"    # only if you don't want 07:00
 ```
 
-```bash
-chmod 600 ~/dot-matrix-digest/config.local.yaml
-```
+You only need the lines you're changing. Lists, such as `news.sources` or `markets.watchlist`, are replaced as a whole, so copy the full list if you change one.
+
+**About breaking alerts:** they are off by default. To try them, add `alerts:` with `enabled: true` under it. They print a page, day or night, whenever a BBC headline or summary contains "breaking", "urgent" or "emergency". That is a crude match which also catches promos, and it can print several as soon as the service starts.
+
+The settings you're most likely to change:
+
+| Setting | Default | Notes |
+|---------|---------|-------|
+| `schedule.morning_time` | `07:00` | 24-hour clock |
+| `schedule.timezone` | `America/Detroit` | [Timezone names](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
+| `weather.location` | `Midland,Michigan` | City or `lat,lon`; blank guesses from your internet connection |
+| `weather.provider` | `wttr.in` | `openweathermap` needs `weather.api_key` and has no rain/snow chance or pressure trend |
+| `agenda.calendar.calendars` | `primary` + US holidays | Google calendar IDs to read |
+| `agenda.calendar.upcoming_days` | `3` | How far ahead "Coming up" looks |
+| `news.interests` | see file | What the AI editor picks, in plain English |
+| `news.weights` | local/state 3, national/science 1, world 0 | Points added to a story's score by area |
+| `news.sources` | see file | RSS feeds, or `type: ourmidland` for the Midland Daily News |
+| `markets.watchlist` | see file | Yahoo Finance symbols |
+| `sudoku.difficulty` | `medium` | `easy`, `medium` or `hard` |
+| `printer.device` | `/dev/usb/lp0` | Change it if step 4 showed another name |
 
 ---
 
-## 7. Test Print
+## 6. Test print
 
 ```bash
-cd ~/dot-matrix-digest && venv/bin/python digest.py
+cd ~/dot-matrix-digest
+venv/bin/python digest.py
 ```
 
-If there are errors they will print on the page. Check `journalctl` for details:
+With an API key, building the news page costs about 7 cents. Printing again within 3 hours reuses it for free.
 
-```bash
-journalctl -u dot-matrix-digest -f
-```
+**Check:** two sheets print, the news starts at the top of the second, and the paper stops at the top of a fresh sheet. Any problem shows up in the terminal and on an extra printed page.
 
 ---
 
-## 8. Install as a Service
+## 7. Run it automatically
 
 ```bash
+cd ~/dot-matrix-digest
 sudo cp deploy/dot-matrix-digest.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now dot-matrix-digest
 ```
 
-Check it is running:
+**Check:** the status says `active (running)`, and the log says `morning digest scheduled at 07:00`:
 
 ```bash
-sudo systemctl status dot-matrix-digest
+systemctl status dot-matrix-digest
+journalctl -u dot-matrix-digest -n 20
 ```
 
-View live logs:
-
-```bash
-journalctl -u dot-matrix-digest -f
-```
+Then make sure it survives a power cut. Run `sudo reboot`, wait a couple of minutes, log back in and check the status again.
 
 ---
 
-## 9. Retrigger a Print
+## Everyday use
 
-From any device on the same network, open a browser or run:
+**Leave the printer on and loaded.** If it's off, out of paper or unplugged at print time, that morning's digest isn't retried. Fix the printer, then print one yourself.
 
-```bash
-curl http://digest.local:8080/print
+**Print one now** from any phone or computer on your network, by opening or bookmarking:
+
+```
+http://digest.local:8080/print
 ```
 
-Or bookmark `http://digest.local:8080/print` on your phone.
+There is no password, so anyone on your network can use it. Don't forward port 8080 on your router.
 
-If already printing it returns `429 — Already printing, please wait.`
+**After changing `config.local.yaml`:** changes to what's printed apply to the next digest. Changes to the print time, alerts or port need `sudo systemctl restart dot-matrix-digest`.
 
----
+**Turning the Pi off:** run `sudo poweroff` and wait for its light to stop blinking before you unplug it. Pulling the power can damage the SD card.
 
-## 10. Updating
+## Updates
 
-Updates are pulled automatically every morning before the digest prints. The service then restarts itself so the digest prints with the new code. If the new version does not install or start, it goes back to the previous version and prints an error page along with the digest.
+Before each digest, the Pi gets the latest version from GitHub, installs it, restarts itself and prints with the new code. If the new version won't install or load, it goes back to the previous one and prints an error page along with the digest. So pushing to GitHub from your computer is all it takes.
 
-If an update changes `config.yaml` and you have edited it on the Pi, the pull fails and an error page prints; resolve it with `git stash`, `git pull`, `git stash pop`.
+This updates the digest, not the Pi itself. Every month or two, run `sudo apt update && sudo apt full-upgrade -y`, then `sudo reboot`.
 
-To force an immediate update manually:
+To update the digest by hand:
 
 ```bash
 cd ~/dot-matrix-digest
@@ -208,15 +211,57 @@ venv/bin/pip install -r requirements.txt
 sudo systemctl restart dot-matrix-digest
 ```
 
----
-
 ## Troubleshooting
+
+Start with the log. It has the details for almost everything:
+
+```bash
+journalctl -u dot-matrix-digest -n 100    # the last 100 lines
+journalctl -u dot-matrix-digest -f        # live; Ctrl+C to stop
+```
 
 | Problem | Fix |
 |---------|-----|
-| Page breaks miss the perforation | Line the paper up at the top of a sheet (Load/Eject the paper), then print again. Each print ends at the top of the next sheet, so it stays lined up |
-| `Permission denied` on printer | Re-run step 4, make sure you logged out and back in |
-| Google token expired | Re-run `python -m auth.google` on desktop, re-scp `token.json` |
-| Service not starting | `journalctl -u dot-matrix-digest -n 50` |
-| Wrong time on print | Set `schedule.timezone` in `config.yaml` (the digest uses it, not the system clock's zone) |
-| Pi can't find printer | Unplug/replug USB, run `dmesg | grep usb` to confirm it's detected |
+| `ssh` can't find `digest.local` | Use the Pi's IP address from your router. If it isn't listed there, redo step 1 and check the Wi-Fi name and password |
+| `/dev/usb/lp0` is missing | Check that the printer is on and the cable is in, then unplug it and plug it back in. `lsusb` should list "Seiko Epson"; if it does but the device is missing, run `sudo modprobe usblp` |
+| `Permission denied` on the printer | Redo step 4, including logging out and in, then `sudo systemctl restart dot-matrix-digest` |
+| Page breaks miss the perforation | Turn the printer off, line a perforation up with the print head, turn it on and print again |
+| Paper jam, or a reprint starts mid-page | Clear the jam, turn the printer off for a few seconds to empty its memory, line up the paper and print again |
+| Nothing printed this morning | Check that the printer was on, then the log. Open the print link above to print one now |
+| Calendar and tasks show a login error | Google login expired. Redo steps 3 and 4 of [Appendix A](#appendix-a-google-login) and copy `token.json` to the Pi. If it happens weekly, see step 2 there |
+| News is unfiltered headlines | The API key is missing, wrong or out of credit. Check `config.local.yaml`, the log and the [Anthropic Console](https://platform.claude.com) |
+| Self-Update error page about local changes | `config.yaml` or another file was edited on the Pi. Run `git diff` to see what, move settings to `config.local.yaml`, then `git checkout config.yaml` to undo the edit |
+| Wrong time on the page | Set `schedule.timezone`. The digest uses that, not the Pi's own timezone |
+| The service won't start | Run `cd ~/dot-matrix-digest && venv/bin/python main.py` to see the error directly |
+
+---
+
+## Appendix A: Google login
+
+Do this on your **computer**, because it needs a browser. Skip it if you already have `credentials.json` and `token.json`.
+
+1. In the [Google Cloud Console](https://console.cloud.google.com), create a project and enable the **Google Calendar API** and **Google Tasks API**.
+2. Set up the OAuth consent screen as **External**, then set its publishing status to **In production**. While it's in **Testing**, Google ends the login after 7 days. You don't need Google's verification for your own use, but you'll see an "unverified app" warning when you log in.
+3. Under **Credentials**, create an **OAuth client ID** of type **Desktop app**. Download the JSON file and save it in the project folder as `credentials.json`. (Skip this if you're only renewing an expired login.)
+4. Delete any old `token.json`, then log in:
+
+   ```bash
+   cd ~/git/dot-matrix-digest
+   rm -f token.json
+   venv/bin/python -m auth.google
+   ```
+
+   A browser opens. Choose your account and allow access, which is read-only. This creates `token.json`.
+
+A login made while the app was in **Testing** still ends after 7 days, even if you publish the app later. After switching to **In production**, do step 4 again.
+
+## Appendix B: config.local.yaml
+
+Create an API key in the [Anthropic Console](https://platform.claude.com), which is billed separately from a Claude subscription. The digest costs about $2 a month at one a day. Then create `config.local.yaml` in the project folder:
+
+```yaml
+ai:
+  api_key: "your key"
+```
+
+Never put the key in `config.yaml`, because that file is public.
